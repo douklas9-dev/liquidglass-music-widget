@@ -40,30 +40,132 @@ Item {
     signal logoClicked(string artistKey, string artistName, int slotIdx)
     signal logoChosen(string artistKey, int choiceIdx)
 
-    property bool _chooserOpen: false
-    property bool _chooserAbove: true
-    property bool _chooserCentered: false
-    property string _chooserKey: ""
-    property string _chooserName: ""
-    property real _chooserAnchorX: 0
+    // In-place logo browsing: click a logo (or its hover name) and the
+    // logo comes back with prev/next arrows; arrows swipe through the
+    // gathered candidates, clicking the logo again fixes the choice.
+    property bool _browsing: false
+    property string _browseKey: ""
+    property string _browseName: ""
+    property int _browseSlot: -1
+    property int _browseIdx: -1
+    property bool _browseAwaiting: false
+    property bool _browseSawLoading: false
+    property real _browseX: 0
+    property real _browseY: 0
+    property real _browseW: 0
+    property real _browseH: 0
+    property real _swipeProg: 1
+    property int _swipeDir: 1
 
-    function _openChooserFor(key, name, slot, anchorX) {
-        _chooserKey = key
-        _chooserName = name
-        _chooserSlot = slot
-        _chooserAnchorX = anchorX
-        var sceneY = grp.mapToItem(null, 0, 0).y
-        var estH = 196
-        var aboveSpace = sceneY
-        var belowSpace = viewportHeight > 0 ? (viewportHeight - sceneY - grp.height) : 9999
-        _chooserAbove = aboveSpace >= estH
-        _chooserCentered = !_chooserAbove && belowSpace < estH
-        _chooserOpen = true
+    NumberAnimation {
+        id: swipeAnim
+        target: grp
+        property: "_swipeProg"
+        from: 0
+        to: 1
+        duration: 240
+        easing.type: Easing.OutCubic
+    }
+
+    function _currentSegmentUrl() {
+        if (_isMulti) {
+            var e = _visibleLogos[_browseSlot]
+            return e ? (e.url || "") : ""
+        }
+        return (Array.isArray(logos) && logos.length === 1 && logos[0].url) ? logos[0].url : ""
+    }
+
+    function _resolveBrowseIdx() {
+        if (!_browsing || _browseIdx >= 0 || chooserLoading)
+            return
+        if (!chooserCandidates || chooserCandidates.length === 0) {
+            // Still waiting for the first candidate delivery (gather in
+            // flight): stay in browse instead of exiting on the old
+            // empty list. A completed empty gather exits below.
+            if (_browseAwaiting && !_browseSawLoading)
+                return
+            _exitBrowse()
+            return
+        }
+        _browseAwaiting = false
+        if (chooserChosenIdx >= 0 && chooserCandidates[chooserChosenIdx]) {
+            _browseIdx = chooserChosenIdx
+            return
+        }
+        var cur = _currentSegmentUrl()
+        for (var i = 0; i < chooserCandidates.length; i++) {
+            if (chooserCandidates[i].url === cur) {
+                _browseIdx = i
+                return
+            }
+        }
+        _browseIdx = 0
+    }
+
+    onChooserCandidatesChanged: _resolveBrowseIdx()
+    onChooserLoadingChanged: {
+        if (_browsing && chooserLoading)
+            _browseSawLoading = true
+        _resolveBrowseIdx()
+    }
+
+    function _enterBrowse(key, name, slot) {
+        _browseKey = key
+        _browseName = name
+        _browseSlot = slot
+        _browseIdx = -1
+        _browseAwaiting = true
+        _browseSawLoading = chooserLoading
+        _swipeProg = 1
+        var item = null
+        if (_isMulti) {
+            var rep = null
+            for (var i = 0; i < multiRow.children.length; i++) {
+                if (multiRow.children[i].itemAt !== undefined) {
+                    rep = multiRow.children[i]
+                    break
+                }
+            }
+            item = rep ? rep.itemAt(slot) : null
+        }
+        if (!item)
+            item = singleLogo
+        if (item) {
+            var c = item.mapToItem(grp, 0, 0)
+            _browseX = c.x
+            _browseY = c.y
+            _browseW = item.width
+            _browseH = item.height
+        }
+        _browsing = true
         logoClicked(key, name, slot)
+        _resolveBrowseIdx()
     }
-    function _closeChooser() {
-        _chooserOpen = false
+
+    function _exitBrowse() {
+        _browsing = false
+        _browseIdx = -1
+        _browseSlot = -1
+        _browseAwaiting = false
+        _browseSawLoading = false
     }
+
+    function _confirmBrowse() {
+        if (_browseIdx >= 0)
+            logoChosen(_browseKey, _browseIdx)
+        _exitBrowse()
+    }
+
+    function _cycleBrowse(step) {
+        var n = chooserCandidates ? chooserCandidates.length : 0
+        if (n <= 1 || _browseIdx < 0)
+            return
+        _swipeDir = step
+        _browseIdx = (((_browseIdx + step) % n) + n) % n
+        _swipeProg = 0
+        swipeAnim.restart()
+    }
+
     // Which logo segment sits under click x (group coords)? Works even
     // while the hover name overlay has hidden the logos themselves.
     function _segmentAtX(mx) {
@@ -101,11 +203,10 @@ Item {
         var sc = singleLogo.mapToItem(grp, singleLogo.width / 2, singleLogo.height / 2)
         return { key: sk, name: sn, slot: 0, anchorX: sc.x }
     }
-    property int _chooserSlot: -1
 
     onArtistNameChanged: {
-        if (_chooserOpen && artistName !== "" && artistName !== _chooserName)
-            _closeChooser()
+        if (_browsing && artistName !== "" && artistName !== _browseName)
+            _exitBrowse()
     }
 
     readonly property int _maxShown: 2
@@ -188,10 +289,14 @@ Item {
 
     HoverHandler {
         id: grpHover
+        onHoveredChanged: {
+            if (!hovered && grp._browsing)
+                grp._exitBrowse()
+        }
     }
 
     readonly property bool _showHoverName: grpHover.hovered && grp.hasAnyLogo
-        && grp._hoverArtistText !== "" && !overflowHover.hovered
+        && grp._hoverArtistText !== "" && !overflowHover.hovered && !_browsing
 
     // Single artist (or multi-artist where zero logos exist yet), with an
     // optional artist photo avatar leading the logo/name.
@@ -211,7 +316,8 @@ Item {
 
     ArtistLogo {
         id: singleLogo
-        opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName) ? 1 : 0
+        opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName
+            && !(grp._browsing && grp._browseSlot === 0)) ? 1 : 0
         scale: grp._showHoverName ? 0.96 : 1.0
         transformOrigin: Item.Center
         visible: opacity > 0.005
@@ -284,6 +390,7 @@ Item {
                 }
 
                 ArtistLogo {
+                    opacity: (grp._browsing && grp._browseSlot === index) ? 0 : 1
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(grp._slotMaxW, Math.max(22, implicitWidth))
                     height: Math.max(16, Math.ceil(grp._slotLogoH))
@@ -377,233 +484,96 @@ Item {
         z: 20
         cursorShape: Qt.PointingHandCursor
         onClicked: function(mouse) {
+            if (grp._browsing) {
+                grp._confirmBrowse()
+                return
+            }
             var seg = grp._segmentAtX(mouse.x)
-            grp._openChooserFor(seg.key, seg.name, seg.slot, seg.anchorX)
+            grp._enterBrowse(seg.key, seg.name, seg.slot)
         }
     }
 
-    // Outside-click catcher while the chooser is open.
-    MouseArea {
-        anchors.fill: parent
-        visible: grp._chooserOpen
-        z: 25
-        onClicked: grp._closeChooser()
+    // Browse preview: swipes in over the browsed segment's logo. The
+    // top click layer above it confirms the choice on click.
+    Item {
+        property bool _isBrowsePreview: true
+        z: 15
+        visible: grp._browsing && grp._browseIdx >= 0
+        x: grp._browseX + (1 - grp._swipeProg) * grp._swipeDir * 26
+        y: grp._browseY
+        width: grp._browseW
+        height: grp._browseH
+        opacity: grp._swipeProg
+
+        Image {
+            anchors.fill: parent
+            source: (grp.chooserCandidates && grp._browseIdx >= 0
+                    && grp.chooserCandidates[grp._browseIdx])
+                ? grp.chooserCandidates[grp._browseIdx].url : ""
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            smooth: true
+            cache: true
+        }
     }
 
-    // Logo chooser popover: anchored above the clicked logo, macOS-style
-    // material (flat card color + hairline), no heavy shadow.
     Item {
-        id: logoChooser
-        property bool _isLogoChooser: true
-        z: 30
-        visible: grp._chooserOpen
-        opacity: visible ? 1 : 0
-        scale: visible ? 1.0 : 0.96
-        transformOrigin: grp._chooserAbove ? Item.Bottom
-            : (grp._chooserCentered ? Item.Center : Item.Top)
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        width: Math.min(300, grp.width)
-        height: (grp.chooserLoading || !grp.chooserCandidates || grp.chooserCandidates.length === 0) ? 92 : 176
-        x: Math.max(4, Math.min(grp.width - width - 4, grp._chooserAnchorX - width / 2))
-        y: grp._chooserCentered ? (grp.height - height) / 2
-            : (grp._chooserAbove ? -height - 10 : grp.height + 10)
+        id: browsePrevBtn
+        z: 22
+        visible: grp._browsing && grp.chooserCandidates && grp.chooserCandidates.length > 1
+        x: grp._browseX + 4
+        y: grp._browseY + (grp._browseH - height) / 2
+        width: 26
+        height: 26
 
         Rectangle {
             anchors.fill: parent
-            radius: 12
-            color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.10)
+            radius: height / 2
+            color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.18)
             border.width: 1
-            border.color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.16)
+            border.color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.28)
         }
-
-        Column {
+        Text {
+            anchors.centerIn: parent
+            text: "‹"
+            color: grp.foregroundColor
+            font.pixelSize: 16
+            font.weight: Font.Bold
+        }
+        MouseArea {
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 8
+            cursorShape: Qt.PointingHandCursor
+            onClicked: grp._cycleBrowse(-1)
+        }
+    }
 
-            Row {
-                width: parent.width
-                height: 24
-                spacing: 8
+    Item {
+        id: browseNextBtn
+        z: 22
+        visible: grp._browsing && grp.chooserCandidates && grp.chooserCandidates.length > 1
+        x: grp._browseX + grp._browseW - width - 4
+        y: grp._browseY + (grp._browseH - height) / 2
+        width: 26
+        height: 26
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - autoChip.width - parent.spacing
-                    text: i18n("Logo for %1", grp._chooserName !== "" ? grp._chooserName : grp.artistName)
-                    color: grp.foregroundColor
-                    font.family: grp.fontFamily
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                }
-
-                Rectangle {
-                    id: autoChip
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: autoLabel.implicitWidth + 18
-                    height: 22
-                    radius: height / 2
-                    color: grp.chooserChosenIdx < 0
-                        ? Qt.rgba(grp.accentColor.r, grp.accentColor.g, grp.accentColor.b, 0.22)
-                        : Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.08)
-                    border.width: 1
-                    border.color: grp.chooserChosenIdx < 0
-                        ? Qt.rgba(grp.accentColor.r, grp.accentColor.g, grp.accentColor.b, 0.55)
-                        : Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.16)
-
-                    Text {
-                        id: autoLabel
-                        anchors.centerIn: parent
-                        text: i18n("Automatic")
-                        color: grp.foregroundColor
-                        font.family: grp.fontFamily
-                        font.pixelSize: 9
-                        font.weight: Font.Medium
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            grp.logoChosen(grp._chooserKey, -1)
-                            grp._closeChooser()
-                        }
-                    }
-                }
-            }
-
-            Flickable {
-                width: parent.width
-                height: parent.height - 32
-                contentHeight: tileFlow.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-
-                Flow {
-                    id: tileFlow
-                    width: parent.width
-                    spacing: 8
-                    visible: !grp.chooserLoading && grp.chooserCandidates && grp.chooserCandidates.length > 0
-
-                    Repeater {
-                        id: candRepeater
-                        model: grp.chooserCandidates || []
-
-                        delegate: Item {
-                            required property var modelData
-                            required property int index
-                            width: 84
-                            height: 56
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 10
-                                color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g,
-                                               grp.foregroundColor.b, 0.06)
-                                border.width: (grp.chooserChosenIdx === index) ? 2 : 1
-                                border.color: (grp.chooserChosenIdx === index)
-                                    ? grp.accentColor
-                                    : Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g,
-                                              grp.foregroundColor.b, 0.14)
-                            }
-
-                            Image {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: 6
-                                height: parent.height - 24
-                                source: (modelData && modelData.url) ? modelData.url : ""
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
-                                smooth: true
-                                cache: true
-                            }
-
-                            Text {
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 4
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: parent.width - 8
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                                text: {
-                                    var src = (modelData && modelData.source) ? ("" + modelData.source) : ""
-                                    var label = src === "apple" ? "Apple Music"
-                                        : src === "fanart.tv" ? "Fanart.tv"
-                                        : src === "theaudiodb" ? "TheAudioDB" : src
-                                    if (src === "fanart.tv" && modelData && modelData.likes > 0)
-                                        label += " · " + modelData.likes
-                                    return label
-                                }
-                                color: grp.textColor
-                                opacity: 0.75
-                                font.family: grp.fontFamily
-                                font.pixelSize: 8
-                            }
-
-                            Rectangle {
-                                visible: grp.chooserChosenIdx === index
-                                anchors.top: parent.top
-                                anchors.right: parent.right
-                                anchors.margins: 4
-                                width: 16
-                                height: 16
-                                radius: height / 2
-                                color: grp.accentColor
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "✓"
-                                    color: "white"
-                                    font.pixelSize: 9
-                                    font.weight: Font.Bold
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    grp.logoChosen(grp._chooserKey, index)
-                                    grp._closeChooser()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Text {
-                visible: grp.chooserLoading
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 44
-                text: i18n("Searching logos…")
-                color: grp.textColor
-                opacity: 0.8
-                font.family: grp.fontFamily
-                font.pixelSize: 11
-                font.weight: Font.Medium
-            }
-
-            Text {
-                visible: !grp.chooserLoading
-                    && (!grp.chooserCandidates || grp.chooserCandidates.length === 0)
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 40
-                width: parent.width - 16
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: i18n("No logos available — the artist name is shown instead")
-                color: grp.textColor
-                opacity: 0.8
-                font.family: grp.fontFamily
-                font.pixelSize: 11
-            }
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.18)
+            border.width: 1
+            border.color: Qt.rgba(grp.foregroundColor.r, grp.foregroundColor.g, grp.foregroundColor.b, 0.28)
+        }
+        Text {
+            anchors.centerIn: parent
+            text: "›"
+            color: grp.foregroundColor
+            font.pixelSize: 16
+            font.weight: Font.Bold
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: grp._cycleBrowse(1)
         }
     }
 

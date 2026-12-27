@@ -4053,7 +4053,6 @@ PlasmoidItem {
         root._logoChooserLoading = true
         root._gatherLogoCandidates(k, name, reqId, function(cands) {
             if (reqId !== root._chooserReqId) return
-            root._logoChooserLoading = false
             var chosen = -1
             var prev = root._readLogoChoice(k)
             if (prev && prev.chosenIdx >= 0 && prev.candidates[prev.chosenIdx]) {
@@ -4068,6 +4067,7 @@ PlasmoidItem {
             root._writeLogoChoice(k, cands, chosen)
             root._logoChooserCandidates = cands
             root._logoChooserChosenIdx = chosen
+            root._logoChooserLoading = false
             root._applyLogoChoiceToEntries(k)
         })
     }
