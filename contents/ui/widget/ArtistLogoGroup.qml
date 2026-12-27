@@ -64,6 +64,43 @@ Item {
     function _closeChooser() {
         _chooserOpen = false
     }
+    // Which logo segment sits under click x (group coords)? Works even
+    // while the hover name overlay has hidden the logos themselves.
+    function _segmentAtX(mx) {
+        if (_isMulti && _visibleLogos.length > 0) {
+            var rep = null
+            for (var i = 0; i < multiRow.children.length; i++) {
+                if (multiRow.children[i].itemAt !== undefined) {
+                    rep = multiRow.children[i]
+                    break
+                }
+            }
+            var best = -1, bestDist = 1e9, bestC = mx
+            for (var j = 0; j < _visibleLogos.length; j++) {
+                var d = rep ? rep.itemAt(j) : null
+                if (!d)
+                    continue
+                var c = d.mapToItem(grp, d.width / 2, d.height / 2)
+                var dist = Math.abs(c.x - mx)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = j
+                    bestC = c.x
+                }
+            }
+            if (best >= 0) {
+                var e = _visibleLogos[best]
+                return { key: e.key || "", name: e.name || artistName,
+                         slot: best, anchorX: bestC }
+            }
+        }
+        var sk = (Array.isArray(logos) && logos.length === 1 && logos[0].key)
+            ? logos[0].key : ""
+        var sn = (Array.isArray(logos) && logos.length === 1 && logos[0].name)
+            ? logos[0].name : artistName
+        var sc = singleLogo.mapToItem(grp, singleLogo.width / 2, singleLogo.height / 2)
+        return { key: sk, name: sn, slot: 0, anchorX: sc.x }
+    }
     property int _chooserSlot: -1
 
     onArtistNameChanged: {
@@ -203,20 +240,6 @@ Item {
     }
     }
 
-    MouseArea {
-        anchors.fill: singleRow
-        visible: singleRow.visible && grp.logoEnabled
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            var k = (Array.isArray(grp.logos) && grp.logos.length === 1 && grp.logos[0].key)
-                ? grp.logos[0].key : ""
-            var n = (Array.isArray(grp.logos) && grp.logos.length === 1 && grp.logos[0].name)
-                ? grp.logos[0].name : grp.artistName
-            var c = singleLogo.mapToItem(grp, singleLogo.width / 2, singleLogo.height / 2)
-            grp._openChooserFor(k, n, 0, c.x)
-        }
-    }
-
     // Collaborating artists row (2 items, balanced width & optical height + "+N").
     Row {
         id: multiRow
@@ -282,16 +305,6 @@ Item {
                     }
                 }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        var c = parent.mapToItem(grp, parent.width / 2, parent.height / 2)
-                        grp._openChooserFor(modelData && modelData.key ? modelData.key : "",
-                                            modelData && modelData.name ? modelData.name : grp.artistName,
-                                            index, c.x)
-                    }
-                }
             }
         }
 
@@ -352,6 +365,21 @@ Item {
         visible: opacity > 0.005
         Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
+
+    // One click layer over the whole logo area (below the popover and
+    // its outside-catcher): opens the chooser for whichever segment is
+    // under the cursor — including while the hover name overlay has
+    // replaced the logos, where per-logo areas would be hidden/inert.
+    MouseArea {
+        anchors.fill: parent
+        visible: grp.logoEnabled && grp.artistName !== ""
+        z: 20
+        cursorShape: Qt.PointingHandCursor
+        onClicked: function(mouse) {
+            var seg = grp._segmentAtX(mouse.x)
+            grp._openChooserFor(seg.key, seg.name, seg.slot, seg.anchorX)
+        }
     }
 
     // Outside-click catcher while the chooser is open.
