@@ -195,8 +195,8 @@ Item {
                     id: bgAmbientSrc
                     anchors.fill: parent
                     source: layout._isNonSquareMedia ? layout.albumArt : ""
-                    sourceSize.width: Math.max(48, Math.ceil(bgArtSource.width * 0.35))
-                    sourceSize.height: Math.max(48, Math.ceil(bgArtSource.height * 0.35))
+                    sourceSize.width: Math.max(128, Math.ceil(bgArtSource.width * 0.35 / 128) * 128)
+                    sourceSize.height: Math.max(128, Math.ceil(bgArtSource.height * 0.35 / 128) * 128)
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
                     visible: false
@@ -360,7 +360,8 @@ Item {
                 readonly property real _fitW: _fitH * _clampedAR
 
                 FlipAlbumArt {
-                    anchors.centerIn: parent
+                                        placeholderImmediate: layout.track === ""
+anchors.centerIn: parent
                     width: floatingMediaSlot._fitW
                     height: floatingMediaSlot._fitH
                     Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }

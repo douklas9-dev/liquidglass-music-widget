@@ -55,16 +55,15 @@ Item {
         layer.enabled: true
         layer.smooth: true
         layer.mipmap: true
-        layer.textureSize: Qt.size(Math.min(1024, Math.max(2, Math.ceil(art.width * art._dpr * 2))),
-                                   Math.min(1024, Math.max(2, Math.ceil(art.height * art._dpr * 2))))
+        layer.textureSize: Qt.size(art._decodeW, art._decodeH)
 
         // Blurred ambient fill shown only for extreme aspect-ratio mismatches.
         Image {
             id: ambientImage
             anchors.fill: parent
             source: art._useAmbientFit ? art.artUrl : ""
-            sourceSize.width: Math.max(32, Math.ceil(art.width * 0.35))
-            sourceSize.height: Math.max(32, Math.ceil(art.height * 0.35))
+            sourceSize.width: Math.max(128, Math.ceil(art.width * 0.35 / 128) * 128)
+            sourceSize.height: Math.max(128, Math.ceil(art.height * 0.35 / 128) * 128)
             fillMode: Image.PreserveAspectCrop
             smooth: true
             visible: false
@@ -126,8 +125,8 @@ Item {
         // so downsampling produces crisp, antialiased rounded corners.
         layer.smooth: true
         layer.mipmap: true
-        layer.textureSize: Qt.size(Math.min(2048, Math.max(2, Math.ceil(width * art._dpr * 2))),
-                                   Math.min(2048, Math.max(2, Math.ceil(height * art._dpr * 2))))
+        layer.textureSize: Qt.size(Math.min(2048, Math.max(128, Math.ceil(width * art._dpr * 2 / 128) * 128)),
+                                   Math.min(2048, Math.max(128, Math.ceil(height * art._dpr * 2 / 128) * 128)))
         visible: false
 
         Rectangle {
@@ -143,12 +142,13 @@ Item {
         anchors.fill: parent
         color: art.fallbackColor
         radius: Math.min(art.radius, width / 2, height / 2)
-        // No-music placeholder: plain square in the card color at 30%
-        // opacity — the same translucent pill look as the inactive
-        // lyrics button — shown whenever the card is settled, but
-        // suppressed while FlipAlbumArt is mid-transition.
+        // Loading backdrop (and the truly-empty face): translucent
+        // card-color square. The no-album placeholder image itself is
+        // shown solid through the cover effect above it, as before.
+        // Suppressed while FlipAlbumArt is loading/transitioning so it
+        // never flashes as a third element between two covers.
         opacity: 0.3
-        visible: !art.placeholderSuppressed
+        visible: !art.placeholderSuppressed && !art._isNoAlbumArt
             && (art._showGrayPlaceholder || coverImage.status !== Image.Ready)
     }
 
@@ -161,7 +161,7 @@ Item {
         border.width: 1
         border.color: Qt.rgba(art.fallbackColor.r, art.fallbackColor.g,
                               art.fallbackColor.b, 0.18)
-        visible: art._showGrayPlaceholder && !art.placeholderSuppressed
+        visible: art.artUrl === "" && !art.placeholderSuppressed
     }
 
     // Play/pause physical breathing: subtle shrink + soft desaturation &
@@ -184,7 +184,21 @@ Item {
         maskSource: roundMask
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
-        visible: art.artUrl !== "" && !art._isNoAlbumArt
+        visible: art.artUrl !== ""
+    }
+
+    // Watermark: the music note extracted from the original
+    // no_album.png placeholder (theme icon names are unreliable here —
+    // a missing name renders as a broken-image glyph).
+    Image {
+        anchors.centerIn: parent
+        width: parent.width * 0.55
+        height: parent.height * 0.55
+        source: Qt.resolvedUrl("../icons/no_album_note.png")
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        opacity: 0.20
+        visible: art.artUrl === "" && !art.placeholderSuppressed
     }
 
     Kirigami.Icon {
@@ -193,10 +207,8 @@ Item {
         height: parent.height * 0.35
         source: "media-optical-audio"
         color: art.fallbackIconColor
-        // Watermark note on the empty card (barely-there focal point);
-        // full-strength only for a genuinely empty/errored cover.
-        opacity: art._showGrayPlaceholder ? 0.20 : 0.4
-        visible: !art.placeholderSuppressed
-            && (art._showGrayPlaceholder || coverImage.status === Image.Error)
+        opacity: 0.4
+        visible: !art.placeholderSuppressed && !art._showGrayPlaceholder
+            && coverImage.status === Image.Error
     }
 }

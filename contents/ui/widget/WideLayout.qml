@@ -178,7 +178,8 @@ Item {
                 readonly property real _targetArtW: _targetArtH * _clampedAR
 
                 FlipAlbumArt {
-                    id: albumArtItem
+                                        placeholderImmediate: layout.track === ""
+id: albumArtItem
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     width: topRow._targetArtW

@@ -149,7 +149,8 @@ Item {
             Behavior on opacity { NumberAnimation { duration: layout.lyricsActive ? 250 : 450; easing.type: Easing.OutQuart } }
 
             FlipAlbumArt {
-                id: albumArtItem
+                                placeholderImmediate: layout.track === ""
+id: albumArtItem
                 readonly property real _natAR: naturalAspectRatio > 0 ? naturalAspectRatio : 1.0
                 readonly property real _clampedAR: layout.adaptiveMediaArt ? Math.max(0.56, Math.min(1.85, _natAR)) : 1.0
                 readonly property real _maxArtH: Math.max(parent.width * 0.65, parent.height * 0.54)

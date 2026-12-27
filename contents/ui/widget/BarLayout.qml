@@ -52,7 +52,8 @@ Item {
     }
 
     FlipAlbumArt {
-        id: artItem
+                placeholderImmediate: layout.track === ""
+id: artItem
         readonly property real _natAR: naturalAspectRatio > 0 ? naturalAspectRatio : 1.0
         readonly property real _clampedAR: layout.adaptiveMediaArt ? Math.max(0.56, Math.min(1.78, _natAR)) : 1.0
         anchors.left: parent.left

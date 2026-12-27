@@ -146,6 +146,10 @@ Item {
     property bool _ready: false
     property string _deferredUrl: ""
     property int _deferredDir: 1
+    // True when nothing is playing (no track): placeholder arrivals then
+    // apply immediately instead of waiting out the debounce below.
+    property bool placeholderImmediate: false
+
     // Placeholder arrivals (empty / no_album) are debounced: players often
     // publish the new track before its art URL, and main.qml drops to the
     // placeholder in between. Flipping to it would insert a third element
@@ -350,7 +354,7 @@ Item {
         var backCanon  = _showingA ? _faceBCanonical : _faceACanonical
 
         var isPlaceholderUrl = (url === "" || url.indexOf("no_album.png") >= 0)
-        if (!force && isPlaceholderUrl) {
+        if (!force && isPlaceholderUrl && !placeholderImmediate) {
             var frontIsReal = frontCanon !== "" && frontCanon.indexOf("no_album.png") < 0
             if (frontIsReal || _state === 2) {
                 _pendingPlaceholderUrl = url

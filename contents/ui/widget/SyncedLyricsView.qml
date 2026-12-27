@@ -202,7 +202,8 @@ Item {
     on_WordPosMsChanged: {
         var jumped = _lastWordPosForSnap >= 0
             && Math.abs(_wordPosMs - _lastWordPosForSnap) > 2000
-        _seekSnap = jumped
+        if (_seekSnap !== jumped)
+            _seekSnap = jumped
         if (jumped)
             _seekSnapTimer.restart()
         _lastWordPosForSnap = _wordPosMs
@@ -274,6 +275,11 @@ Item {
             var half = oStart + (oEnd - oStart) / 2
             raw = (_wordPosMs - half) / Math.max(1, (oEnd - oStart) / 2)
         } else {
+            // Before the penultimate line the progress is necessarily 0:
+            // return without reading the word clock (index is a step
+            // function, so this binding stays inert per frame).
+            if (lv._currentIndex < n - 2)
+                return 0
             var pen = syncedLyrics[n - 2]
             var last = syncedLyrics[n - 1]
             var pStart = pen.timestamp || 0
@@ -1207,6 +1213,8 @@ Item {
             readonly property real _emptyMatDur: Math.max(80, Math.min(400, 0.35 * del._emptySegMs))
             readonly property real _emptyMatNat: {
                 if (!del._isInstrumental) return 1.0
+                if (del._dist <= -2) return 1.0
+                if (del._dist >= 2) return 0
                 var invM = 1 - Math.max(0, Math.min(1,
                     (lv._wordPosMs - del._lineStartMs) / Math.max(1, del._emptyMatDur)))
                 return 1 - invM * invM * invM
@@ -1218,6 +1226,8 @@ Item {
                 // _wordPosMs (no per-frame re-evaluation for them).
                 if (!del._isInstrumental) return 0
                 if (del._emptyDurMs <= 0) return 0
+                if (del._dist <= -2) return 1
+                if (del._dist >= 2) return 0
                 var remain = del._emptyDotsEnd - lv._wordPosMs
                 if (remain >= del._emptyExitWindow) return 0
                 if (remain <= 0) return 1
@@ -1232,6 +1242,8 @@ Item {
             // away already extinguished.
             readonly property real _emptyFinalFade: {
                 if (!del._isInstrumental) return 1
+                if (del._dist <= -2) return 0
+                if (del._dist >= 2) return 1
                 return Math.max(0, Math.min(1, (del._emptyDotsEnd - lv._wordPosMs) / 100))
             }
             readonly property bool _karaokeActive: lv.karaokeEnabled && _isActive
@@ -1919,8 +1931,8 @@ Item {
                 layer.enabled: del._needsBlur
                 layer.smooth: true
                 layer.textureSize: Qt.size(
-                    Math.max(2, Math.min(2048, Math.ceil(width * 2))),
-                    Math.max(2, Math.min(2048, Math.ceil(height * 2))))
+                    Math.max(128, Math.min(2048, Math.ceil(width * 2 / 128) * 128)),
+                    Math.max(128, Math.min(2048, Math.ceil(height * 2 / 128) * 128)))
                 layer.effect: MultiEffect {
                     blurEnabled: del._needsBlur
                     blurMax: 48
@@ -2265,6 +2277,7 @@ Item {
                                             ? lv.lineFontMetrics.advanceWidth("-") * _wordFontSize / Math.max(1, lv.baseFontSize) : 0
                                         readonly property real _nextFrac: {
                                             if (!_hyphenSplit) return 0
+                                            if (del._plateau && !del._isSounding) return 1
                                             var nw = _nextLeadWord
                                             var ns = nw.start || 0
                                             var ne = 0
@@ -2376,6 +2389,15 @@ Item {
                                         // fast-paced songs never snap a landing word down.
                                         readonly property real _floatEase: {
                                             if (!lv.wordEmphasisEnabled || del._dist <= -5) return 0
+                                            // Saturated shortcut without reading the clock:
+                                            // a plateau-past word whose whole fall window
+                                            // ends before the current line's activation.
+                                            if (del._dist <= -2) {
+                                                var curTsF = (lv._currentIndex >= 0
+                                                    && lv.syncedLyrics[lv._currentIndex])
+                                                    ? lv.syncedLyrics[lv._currentIndex].timestamp : 0
+                                                if (_wEnd + 950 <= curTsF - lv.lineAdvanceMs) return 0
+                                            }
                                             var t = lv._wordPosMs
                                             var fallMs = 950
                                             if (t < _wStart || t >= _wEnd + fallMs) return 0
@@ -2437,6 +2459,12 @@ Item {
                                             readonly property real _sustainedSwell: {
                                                 if (!lv.wordEmphasisEnabled || _dur <= 850 || del._dist <= -5)
                                                     return 0
+                                                if (del._dist <= -2) {
+                                                    var curTsS = (lv._currentIndex >= 0
+                                                        && lv.syncedLyrics[lv._currentIndex])
+                                                        ? lv.syncedLyrics[lv._currentIndex].timestamp : 0
+                                                    if (_wEnd + 480 <= curTsS - lv.lineAdvanceMs) return 0
+                                                }
                                                 var t = lv._wordPosMs
                                                 var tail = 480
                                                 if (t < _wStart || t >= _wEnd + tail) return 0
@@ -2946,6 +2974,55 @@ Item {
     // the lyrics instead of closing/reopening (blinking).
     property int _voiceBridgeMs: 1200
 
+    property var _voiceStateLast: null
+
+    function _voiceStateCached(res) {
+        var last = lv._voiceStateLast
+        if (last && last.leftIdx === res.leftIdx && last.rightIdx === res.rightIdx
+                && last.leftSounding === res.leftSounding
+                && last.rightSounding === res.rightSounding)
+            return last
+        lv._voiceStateLast = res
+        return res
+    }
+
+    function _voiceSideMatches(kind, side) {
+        return kind === "both" || kind === side
+    }
+
+    function _voiceBridgeSide(res, side, t, curIdx) {
+        var have = (side === "left") ? res.leftIdx : res.rightIdx
+        if (have >= 0) return
+        var lo = Math.max(0, curIdx - 12)
+        var hi = Math.min(syncedLyrics.length - 1, curIdx + 12)
+        var prevIdx = -1, prevEnd = -1
+        var nextIdx = -1, nextStart = 0
+        for (var bi = lo; bi <= hi; bi++) {
+            var bl = syncedLyrics[bi]
+            if (!bl || !bl.text) continue
+            var bkind = lv._lineVoiceKind(bl)
+            if (!lv._voiceSideMatches(bkind, side)) continue
+            var bs = bl.timestamp || 0
+            var be = bl.endTimestamp || 0
+            if (be > bs && be <= t && (prevIdx < 0 || be > prevEnd)) {
+                prevIdx = bi
+                prevEnd = be
+            }
+            if (bs > t && (nextIdx < 0 || bs < nextStart)) {
+                nextIdx = bi
+                nextStart = bs
+            }
+        }
+        if (prevIdx >= 0 && nextIdx >= 0
+                && (t - prevEnd) <= lv._voiceBridgeMs
+                && (nextStart - t) <= lv._voiceBridgeMs) {
+            if (side === "left")
+                res.leftIdx = prevIdx
+            else
+                res.rightIdx = prevIdx
+        }
+    }
+
     readonly property var _voiceActiveState: {
         var res = { leftIdx: -1, rightIdx: -1,
                     leftSounding: false, rightSounding: false }
@@ -3001,7 +3078,7 @@ Item {
                     if (endMs <= 0 && lv.songDurationMs > 0)
                         endMs = lv.songDurationMs
                     if (endMs > 0 && t >= endMs)
-                        return res
+                        return lv._voiceStateCached(res)
                 }
                 var ck = lv._lineVoiceKind(curLn)
                 if (ck === "both") {
@@ -3018,46 +3095,10 @@ Item {
         // line's bar anchored while an interjected other-voice line scrolls,
         // instead of closing the lane for a brief breath.
         if (lv._voiceBridgeMs > 0 && curIdx >= 0) {
-            function sideMatches(kind, side) {
-                return kind === "both" || kind === side
-            }
-            function bridgeSide(side) {
-                var have = (side === "left") ? res.leftIdx : res.rightIdx
-                if (have >= 0) return
-                var lo = Math.max(0, curIdx - 12)
-                var hi = Math.min(syncedLyrics.length - 1, curIdx + 12)
-                var prevIdx = -1, prevEnd = -1
-                var nextIdx = -1, nextStart = 0
-                for (var bi = lo; bi <= hi; bi++) {
-                    var bl = syncedLyrics[bi]
-                    if (!bl || !bl.text) continue
-                    var bkind = lv._lineVoiceKind(bl)
-                    if (!sideMatches(bkind, side)) continue
-                    var bs = bl.timestamp || 0
-                    var be = bl.endTimestamp || 0
-                    if (be > bs && be <= t && (prevIdx < 0 || be > prevEnd)) {
-                        prevIdx = bi
-                        prevEnd = be
-                    }
-                    if (bs > t && (nextIdx < 0 || bs < nextStart)) {
-                        nextIdx = bi
-                        nextStart = bs
-                    }
-                }
-                if (prevIdx >= 0 && nextIdx >= 0
-                        && (t - prevEnd) <= lv._voiceBridgeMs
-                        && (nextStart - t) <= lv._voiceBridgeMs) {
-                    if (side === "left") {
-                        res.leftIdx = prevIdx
-                    } else {
-                        res.rightIdx = prevIdx
-                    }
-                }
-            }
-            bridgeSide("left")
-            bridgeSide("right")
+            lv._voiceBridgeSide(res, "left", t, curIdx)
+            lv._voiceBridgeSide(res, "right", t, curIdx)
         }
-        return res
+        return lv._voiceStateCached(res)
     }
 
     readonly property int _voiceLeftIdx: _voiceActiveState.leftIdx
