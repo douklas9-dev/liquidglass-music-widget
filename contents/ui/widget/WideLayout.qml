@@ -12,6 +12,7 @@ Item {
     property string artist: ""
     property bool artistLogoEnabled: true
     property var artistLogos: []
+    property string artistThumbUrl: ""
     property int extraArtistCount: 0
     property string extraArtistNames: ""
     property string album: ""
@@ -29,6 +30,7 @@ Item {
     property bool artworkMetaPeek: true
     property bool voiceBarsEnabled: true
     property bool voiceBarsSolo: false
+    property bool voiceDrawOn: false
     property bool lyricsWordEmphasis: true
     property bool lyricsDynamicVoiceAccent: true
     property bool lyricsSectionCue: true
@@ -269,6 +271,7 @@ id: albumArtItem
                                 y: infoCol._trackH + infoCol._gap
                                 logoEnabled: layout.artistLogoEnabled
                                 logos: layout.artistLogos
+                                artistThumbUrl: layout.artistThumbUrl
                                 extraArtistCount: layout.extraArtistCount
                                 extraArtistNames: layout.extraArtistNames
                                 artistName: layout.artist
@@ -461,6 +464,7 @@ id: albumArtItem
             endCardDetails: layout.lyricsEndCardDetails
             voiceBarsEnabled: layout.voiceBarsEnabled
             voiceBarsSolo: layout.voiceBarsSolo
+            voiceDrawOn: layout.voiceDrawOn
             scrubEnabled: layout.lyricsScrub
             sectionTicksEnabled: layout.lyricsSectionTicks
             wordEmphasisEnabled: layout.lyricsWordEmphasis

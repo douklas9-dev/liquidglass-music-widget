@@ -24,6 +24,7 @@ KCMUtils.SimpleKCM {
     property alias cfg_artworkMetaPeek: artworkMetaPeekCheck.checked
     property alias cfg_artistLogoEnabled: artistLogoCheck.checked
     property alias cfg_artistLogoFanartKey: artistLogoFanartKeyField.text
+    property alias cfg_artistThumbLastfmKey: artistThumbLastfmKeyField.text
     property alias cfg_titleOverflowMode: titleOverflowCombo.currentIndex
     property alias cfg_titleScrollSpeed: titleScrollSpeedField.value
     property alias cfg_liveStreamBadge: liveStreamBadgeCheck.checked
@@ -31,6 +32,7 @@ KCMUtils.SimpleKCM {
     property alias cfg_lyricsDynamicVoiceAccent: dynamicVoiceAccentCheck.checked
     property alias cfg_lyricsVoiceBars: voiceBarsCheck.checked
     property alias cfg_lyricsVoiceBarsSolo: voiceBarsSoloCheck.checked
+    property alias cfg_lyricsVoiceDrawOn: voiceDrawOnCheck.checked
     property alias cfg_lyricsSectionCue: sectionCueCheck.checked
     property alias cfg_lyricsWordEmphasis: wordEmphasisCheck.checked
 
@@ -476,6 +478,12 @@ KCMUtils.SimpleKCM {
                 enabled: voiceBarsCheck.checked
             }
 
+            QQC2.CheckBox {
+                id: voiceDrawOnCheck
+                text: i18n("Draw voice bars on directionally from the top")
+                enabled: voiceBarsCheck.checked
+            }
+
             SliderField {
                 id: lyricsOffsetField
                 Kirigami.FormData.label: i18n("Lyrics sync offset:")
@@ -799,6 +807,20 @@ KCMUtils.SimpleKCM {
                 wrapMode: Text.WordWrap
                 opacity: 0.75
                 text: i18n("When provided, Fanart.tv HD ClearLogos are queried first (via MusicBrainz ID) with TheAudioDB as fallback.")
+            }
+
+            QQC2.TextField {
+                id: artistThumbLastfmKeyField
+                Kirigami.FormData.label: i18n("Last.fm API key:")
+                placeholderText: i18n("Optional (artist photo next to the logo)")
+                echoMode: TextInput.Password
+            }
+
+            QQC2.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: i18n("When provided, the artist photo from Last.fm is shown next to the artist logo (or by itself when no logo is available).")
             }
 
             QQC2.Button {

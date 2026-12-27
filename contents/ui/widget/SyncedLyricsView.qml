@@ -62,6 +62,9 @@ Item {
     property bool sectionCueEnabled: true
     property bool voiceBarsEnabled: true
     property bool voiceBarsSolo: false
+    // false = symmetric center-out growth (default); true = directional
+    // draw-on from the top edge of the line slot.
+    property bool voiceDrawOn: false
     property bool endCardAlways: false
     property int endCardDetails: 1
     // Hairline accent chain head: layout.accentColor — the SAME
@@ -3180,7 +3183,8 @@ Item {
 
         width: 3
         radius: 1.5
-        readonly property real _rawViewY: (_contentY - lyricsList.contentY + lyricsList.y) + (_contentH - height) / 2
+        readonly property real _rawViewY: (_contentY - lyricsList.contentY + lyricsList.y)
+            + (lv.voiceDrawOn ? 0 : (_contentH - height) / 2)
         opacity: 0.86 * Math.min(1, _openProg * 1.15)
         visible: _openProg > 0.005
         height: width + Math.max(0, _contentH - width) * _openProg

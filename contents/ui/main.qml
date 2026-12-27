@@ -3292,6 +3292,10 @@ PlasmoidItem {
     property int _extraArtistCount: 0
     property string _extraArtistNames: ""
     property string _lastLogoKey: ""
+    property string _artistThumbUrl: ""
+    property int _thumbReqId: 0
+    property var _thumbXhr: null
+    readonly property string _artistThumbLastfmKey: (plasmoid.configuration.artistThumbLastfmKey || "").trim()
     property int _logoReqId: 0
     property real _logoLastNetMs: 0
     property real _logoRateLimitUntilMs: 0
@@ -3672,8 +3676,8 @@ PlasmoidItem {
 
         var now = Date.now()
         var parts = _splitCollabArtists(raw)
-        var visibleParts = parts.slice(0, 3)
-        var extraParts = parts.slice(3)
+        var visibleParts = parts.slice(0, 2)
+        var extraParts = parts.slice(2)
         var explicitCollab = _hasExplicitCollab(raw) && parts.length >= 2
 
         // Helper: check cache for a single artist key.
@@ -3738,6 +3742,72 @@ PlasmoidItem {
         }
     }
 
+    // Artist photo (Last.fm): cached in the artistLogos table under a
+    // "|thumb" key suffix. Dormant until the user pastes a free key.
+    function _scheduleArtistThumbLookup() {
+        var raw = (root.artist || "").trim()
+        root._thumbReqId++
+        var reqId = root._thumbReqId
+        if (root._thumbXhr) {
+            try { root._thumbXhr.abort() } catch (e) { }
+            root._thumbXhr = null
+        }
+        if (!root._artistLogoEnabled || raw === "" || root._artistThumbLastfmKey === "") {
+            root._artistThumbUrl = ""
+            return
+        }
+        var parts = root._splitCollabArtists(raw)
+        var primaryName = parts.length > 0 ? parts[0].name : raw
+        var cacheKey = root._logoNormalizeKey(primaryName) + "|thumb"
+        var cached = root._readArtistLogoCache(cacheKey)
+        if (cached) {
+            var age = Date.now() - cached.fetchedMs
+            if (cached.status === "ok" && cached.logoUrl !== "" && age < root._logoHitTtlMs) {
+                root._artistThumbUrl = cached.logoUrl
+                return
+            }
+            if (cached.status === "miss" && age < root._logoMissTtlMs) {
+                root._artistThumbUrl = ""
+                return
+            }
+        }
+        root._artistThumbUrl = ""
+        var xhr = new XMLHttpRequest()
+        root._thumbXhr = xhr
+        xhr.open("GET", "https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist="
+            + encodeURIComponent(primaryName)
+            + "&api_key=" + encodeURIComponent(root._artistThumbLastfmKey)
+            + "&format=json")
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== 4 || root._thumbReqId !== reqId) return
+            root._thumbXhr = null
+            var imgUrl = ""
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText)
+                    var imgs = (data && data.artist && data.artist.image) ? data.artist.image : []
+                    var pref = ["mega", "extralarge", "large", "medium", "small"]
+                    for (var pi = 0; pi < pref.length && imgUrl === ""; pi++) {
+                        for (var ii = 0; ii < imgs.length; ii++) {
+                            if (imgs[ii].size === pref[pi] && imgs[ii]["#text"]) {
+                                imgUrl = imgs[ii]["#text"]
+                                break
+                            }
+                        }
+                    }
+                } catch (e) { imgUrl = "" }
+            }
+            if (imgUrl !== "" && root._validLogoUrl(imgUrl)) {
+                root._writeArtistLogoCache(cacheKey, imgUrl, "lastfm", "", "ok", null)
+                if (root._thumbReqId === reqId)
+                    root._artistThumbUrl = imgUrl
+            } else {
+                root._writeArtistLogoCache(cacheKey, "", "lastfm", "", "miss", null)
+            }
+        }
+        xhr.send()
+    }
+
     function _doFetchArtistLogo() {
         if (!root._artistLogoEnabled) return
         if (!Array.isArray(root._logoPendingQueue) || root._logoPendingQueue.length === 0) return
@@ -3770,8 +3840,8 @@ PlasmoidItem {
             if (!found && nextItem.isFullCheck) {
                 var parts = root._splitCollabArtists(root.artist)
                 if (parts.length >= 2) {
-                    var visParts = parts.slice(0, 3)
-                    var extParts = parts.slice(3)
+                    var visParts = parts.slice(0, 2)
+                    var extParts = parts.slice(2)
                     root._extraArtistCount = extParts.length
                     root._extraArtistNames = extParts.map(function(x) { return x.name }).join(", ")
                     var entries = []
@@ -3818,12 +3888,17 @@ PlasmoidItem {
 
     onArtistChanged: {
         _scheduleArtistLogoLookup()
+        _scheduleArtistThumbLookup()
         // Some players publish track and artist in separate metadata updates;
         // an early fetch returned on the empty artist and left state 0.
         if (_lyricsWanted && track !== "" && artist !== "" && _lyricsState === 0)
             _lyricsFetchTimer.restart()
     }
-    on_ArtistLogoEnabledChanged: _scheduleArtistLogoLookup()
+    on_ArtistLogoEnabledChanged: {
+        _scheduleArtistLogoLookup()
+        _scheduleArtistThumbLookup()
+    }
+    on_ArtistThumbLastfmKeyChanged: _scheduleArtistThumbLookup()
     on_ArtistLogoFanartKeyChanged: {
         // Re-evaluate so newly added key can upgrade cached TheAudioDB logos.
         root._lastLogoKey = ""
@@ -3955,6 +4030,8 @@ PlasmoidItem {
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
+                voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length
                 lyricsAccentColor: root._hasSampledColor ? root._sampledTint : root.colorTokens.accent
@@ -4078,6 +4155,8 @@ PlasmoidItem {
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
+                voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length
                 onTogglePlaying: root.togglePlaying()
@@ -4162,6 +4241,8 @@ PlasmoidItem {
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
+                voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length
                 onTogglePlaying: root.togglePlaying()

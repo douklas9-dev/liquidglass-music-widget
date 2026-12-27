@@ -2,15 +2,18 @@
 
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Effects
 
 // Renders either a single official artist logo (with MarqueeText fallback) or a
-// balanced horizontal row of up to 3 collaborating artists (2 when compact)
-// separated by "×", plus a clean "+N" overflow badge for larger collaborations.
+// balanced horizontal row of up to 2 collaborating artists separated by "×",
+// plus a clean "+N" overflow badge for larger collaborations. An optional
+// circular artist photo (Last.fm) may sit next to the logo(s).
 Item {
     id: grp
 
     // Array of { key, name, url, bbox } entries resolved by main.qml.
     property var logos: []
+    property string artistThumbUrl: ""
     property int extraArtistCount: 0
     property string extraArtistNames: ""
     property string artistName: ""
@@ -27,7 +30,7 @@ Item {
 
     signal bboxComputed(string artistKey, string url, var bbox)
 
-    readonly property int _maxShown: maxWidth < 190 ? 2 : 3
+    readonly property int _maxShown: 2
     readonly property bool _isMulti: logoEnabled && Array.isArray(logos) && logos.length >= 2
     readonly property int _overflowCount: {
         if (!_isMulti) return 0
@@ -49,11 +52,15 @@ Item {
     readonly property real _rowSpacing: Math.max(3, Math.round(logoHeight * 0.14))
     readonly property real _badgeW: _overflowCount > 0 ? Math.max(20, Math.round(logoHeight * 0.85)) : 0
     readonly property int _multiCount: _isMulti ? Math.max(1, _visibleLogos.length) : 1
+    readonly property real _avatarD: artistThumbUrl !== ""
+        ? Math.max(14, Math.min(Math.round(logoHeight * 0.85), Math.round(fontSize * 1.5)))
+        : 0
     readonly property real _slotMaxW: {
         if (!_isMulti) return Math.max(1, maxWidth)
         var totalSep = (_multiCount - 1) * (_sepW + _rowSpacing * 2)
         var badgeReserve = _overflowCount > 0 ? (_badgeW + _rowSpacing) : 0
-        return Math.max(22, (maxWidth - totalSep - badgeReserve) / _multiCount)
+        var thumbReserve = artistThumbUrl !== "" ? (_avatarD + _rowSpacing) : 0
+        return Math.max(22, (maxWidth - totalSep - badgeReserve - thumbReserve) / _multiCount)
     }
     readonly property real _slotLogoH: _multiCount >= 3 ? logoHeight * 0.78 : logoHeight * 0.88
 
@@ -108,7 +115,23 @@ Item {
     readonly property bool _showHoverName: grpHover.hovered && grp.hasAnyLogo
         && grp._hoverArtistText !== "" && !overflowHover.hovered
 
-    // Single artist (or multi-artist where zero logos exist yet).
+    // Single artist (or multi-artist where zero logos exist yet), with an
+    // optional artist photo avatar leading the logo/name.
+    Row {
+        id: singleRow
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: grp.horizontalAlignment === Text.AlignLeft ? parent.left : undefined
+        anchors.horizontalCenter: grp.horizontalAlignment === Text.AlignHCenter ? parent.horizontalCenter : undefined
+        spacing: grp._rowSpacing
+
+        ArtistAvatar {
+            visible: grp.artistThumbUrl !== "" && !grp._showHoverName
+            sourceUrl: grp.artistThumbUrl
+            width: grp._avatarD
+            height: grp._avatarD
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
     ArtistLogo {
         id: singleLogo
         opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName) ? 1 : 0
@@ -118,9 +141,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         anchors.verticalCenter: parent.verticalCenter
-        anchors.left: grp.horizontalAlignment === Text.AlignLeft ? parent.left : undefined
-        anchors.horizontalCenter: grp.horizontalAlignment === Text.AlignHCenter ? parent.horizontalCenter : undefined
-        width: grp.maxWidth
+        width: grp.maxWidth - (grp.artistThumbUrl !== "" ? grp._avatarD + grp._rowSpacing : 0)
         maxWidth: grp.maxWidth
         height: grp.logoHeight
         logoHeight: grp.logoHeight
@@ -140,6 +161,7 @@ Item {
             grp.bboxComputed(k, url, bbox)
         }
     }
+    }
 
     // Collaborating artists row (2–3 items, balanced width & optical height + "+N").
     Row {
@@ -154,6 +176,14 @@ Item {
         anchors.left: grp.horizontalAlignment === Text.AlignLeft ? parent.left : undefined
         anchors.horizontalCenter: grp.horizontalAlignment === Text.AlignHCenter ? parent.horizontalCenter : undefined
         spacing: grp._rowSpacing
+
+        ArtistAvatar {
+            visible: grp.artistThumbUrl !== "" && grp._hasAnyMultiLogo && !grp._showHoverName
+            sourceUrl: grp.artistThumbUrl
+            width: Math.max(16, Math.ceil(grp._slotLogoH))
+            height: Math.max(16, Math.ceil(grp._slotLogoH))
+            anchors.verticalCenter: parent.verticalCenter
+        }
 
         Repeater {
             model: grp._hasAnyMultiLogo ? grp._visibleLogos : []
@@ -258,5 +288,36 @@ Item {
         visible: opacity > 0.005
         Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
+
+        component ArtistAvatar: Item {
+        property string sourceUrl: ""
+
+        layer.enabled: sourceUrl !== ""
+        layer.smooth: true
+        layer.mipmap: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: avatarShape
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+
+        Rectangle {
+            id: avatarShape
+            anchors.fill: parent
+            radius: height / 2
+            color: "white"
+            visible: false
+        }
+
+        Image {
+            anchors.fill: parent
+            source: parent.sourceUrl
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            cache: true
+        }
     }
 }

@@ -147,6 +147,9 @@
         <entry name="artistLogoEnabled" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="artistThumbLastfmKey" type="String">
+            <default></default>
+        </entry>
         <entry name="artistLogoFanartKey" type="String">
             <default></default>
         </entry>
@@ -172,6 +175,9 @@
             <default>true</default>
         </entry>
         <entry name="lyricsVoiceBarsSolo" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsVoiceDrawOn" type="Bool">
             <default>false</default>
         </entry>
         <entry name="lyricsSectionCue" type="Bool">
