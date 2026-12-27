@@ -100,7 +100,27 @@ Item {
         }
     }
 
-    readonly property real naturalAspectRatio: _showingA ? faceA.naturalAspectRatio : faceB.naturalAspectRatio
+    // Ratio reported to layouts for frame sizing. The instant a
+    // transition starts _showingA already points at the incoming face,
+    // whose own measurement may not have landed yet (default 1.0, or a
+    // transient invalid value during its load cycle): reporting it
+    // verbatim collapses the frame to square mid-transition. Prefer the
+    // preloader's measured incoming ratio while transitioning, then the
+    // front face once measured, then the outgoing face as a holdover.
+    property real _incomingAR: 0
+    readonly property real naturalAspectRatio: {
+        var front = _showingA ? faceA : faceB
+        var back = _showingA ? faceB : faceA
+        if (_state === 2 && _incomingAR > 0)
+            return _incomingAR
+        if (front.artUrl !== "" && front._natMeasuredUrl === front.artUrl
+                && front.naturalAspectRatio > 0)
+            return front.naturalAspectRatio
+        if (back.artUrl !== "" && back._natMeasuredUrl === back.artUrl
+                && back.naturalAspectRatio > 0)
+            return back.naturalAspectRatio
+        return front.naturalAspectRatio > 0 ? front.naturalAspectRatio : 1.0
+    }
     readonly property string mediaKind: _kindOf(naturalAspectRatio)
 
     function _kindOf(ar) {
@@ -313,6 +333,7 @@ Item {
             faceB.artUrl = ""
             _fromKind = "square"
             _toKind = "square"
+            _incomingAR = 0
             _prog = 1.0
             return
         }
@@ -349,6 +370,7 @@ Item {
             preloader.source = ""
             _loadingStamped = ""
             var cachedAR = _showingA ? faceB.naturalAspectRatio : faceA.naturalAspectRatio
+            _incomingAR = cachedAR > 0 ? cachedAR : 0
             _toKind = _kindOf(cachedAR)
             _startTransition()
             return
@@ -385,6 +407,7 @@ Item {
         }
         var ar = (preloader.implicitWidth > 0 && preloader.implicitHeight > 0)
             ? preloader.implicitWidth / preloader.implicitHeight : 1.0
+        _incomingAR = ar > 0 ? ar : 0
         _toKind = _kindOf(ar)
         _startTransition()
     }
@@ -443,6 +466,7 @@ Item {
                     flip._processChange(url2, dir2)
                 } else {
                     flip._toKind = "square"
+                    flip._incomingAR = 1.0
                     flip._startTransition()
                 }
             }

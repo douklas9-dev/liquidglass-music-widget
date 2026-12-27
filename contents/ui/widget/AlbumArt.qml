@@ -87,9 +87,23 @@ Item {
             cache: !art._isLocalFile
             onStatusChanged: {
                 if (status === Image.Ready && implicitWidth > 0 && implicitHeight > 0
-                        && art._natMeasuredUrl !== art.artUrl) {
-                    art._natMeasuredUrl = art.artUrl
-                    art.naturalAspectRatio = implicitWidth / implicitHeight
+                        && (art._natMeasuredUrl !== art.artUrl
+                            || !(art.naturalAspectRatio > 0))) {
+                    // The fillMode flip below (ambient <-> crop via
+                    // _useAmbientFit) can cycle this image through
+                    // Loading, and a transient implicit size during that
+                    // cycle can produce a NaN quotient. Never latch an
+                    // invalid ratio: NaN makes every layout fall back to
+                    // a square frame, and the measured-url guard would
+                    // then block the correction forever.
+                    var r = implicitWidth / implicitHeight
+                    if (!(r > 0) || r === Infinity) {
+                        r = paintedWidth / paintedHeight
+                    }
+                    if (r > 0 && r !== Infinity) {
+                        art._natMeasuredUrl = art.artUrl
+                        art.naturalAspectRatio = r
+                    }
                 }
             }
         }
