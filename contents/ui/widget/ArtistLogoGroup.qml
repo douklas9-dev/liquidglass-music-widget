@@ -109,6 +109,31 @@ Item {
         _resolveBrowseIdx()
     }
 
+    // Fitted image rect (group coords) inside an ArtistLogo, so browse
+    // arrows hug the actual logo image — not its full-width slot.
+    function _imageRectOf(item) {
+        var found = null
+        function walk(it, d) {
+            if (d > 8 || found)
+                return
+            for (var i = 0; i < it.children.length; i++) {
+                var c = it.children[i]
+                if (("" + c).indexOf("QQuickImage") >= 0
+                        && c.paintedWidth > 0 && c.paintedHeight > 0
+                        && c.source !== undefined && c.source !== "") {
+                    var pt = c.mapToItem(grp, 0, 0)
+                    found = { x: pt.x, y: pt.y, w: c.paintedWidth, h: c.paintedHeight }
+                    return
+                }
+                walk(c, d + 1)
+                if (found)
+                    return
+            }
+        }
+        walk(item, 0)
+        return found
+    }
+
     function _enterBrowse(key, name, slot) {
         _browseKey = key
         _browseName = name
@@ -131,11 +156,19 @@ Item {
         if (!item)
             item = singleLogo
         if (item) {
-            var c = item.mapToItem(grp, 0, 0)
-            _browseX = c.x
-            _browseY = c.y
-            _browseW = item.width
-            _browseH = item.height
+            var r = grp._imageRectOf(item)
+            if (r) {
+                _browseX = r.x
+                _browseY = r.y
+                _browseW = r.w
+                _browseH = r.h
+            } else {
+                var c = item.mapToItem(grp, 0, 0)
+                _browseX = c.x
+                _browseY = c.y
+                _browseW = item.width
+                _browseH = item.height
+            }
         }
         _browsing = true
         logoClicked(key, name, slot)
@@ -143,6 +176,7 @@ Item {
     }
 
     function _exitBrowse() {
+        browseExitTimer.stop()
         _browsing = false
         _browseIdx = -1
         _browseSlot = -1
@@ -287,11 +321,26 @@ Item {
     implicitHeight: displayHeight
     height: displayHeight
 
+    // Leaving the group discards the browse, but deferred: pressing an
+    // arrow grabs the mouse and makes the HoverHandler report "out"
+    // transiently around the click.
+    Timer {
+        id: browseExitTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (grp._browsing && !grpHover.hovered)
+                grp._exitBrowse()
+        }
+    }
+
     HoverHandler {
         id: grpHover
         onHoveredChanged: {
             if (!hovered && grp._browsing)
-                grp._exitBrowse()
+                browseExitTimer.restart()
+            else if (hovered)
+                browseExitTimer.stop()
         }
     }
 
@@ -316,8 +365,8 @@ Item {
 
     ArtistLogo {
         id: singleLogo
-        opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName
-            && !(grp._browsing && grp._browseSlot === 0 && grp._browseIdx >= 0)) ? 1 : 0
+        opacity: ((!grp._hasAnyMultiLogo && !grp._showHoverName) ? 1 : 0)
+            * ((grp._browsing && grp._browseSlot === 0 && grp._browseIdx >= 0) ? grp._swipeProg : 1)
         scale: grp._showHoverName ? 0.96 : 1.0
         transformOrigin: Item.Center
         visible: opacity > 0.005
@@ -329,7 +378,14 @@ Item {
         height: grp.logoHeight
         logoHeight: grp.logoHeight
         logoEnabled: grp.logoEnabled
-        logoUrl: (Array.isArray(grp.logos) && grp.logos.length === 1 && grp.logos[0].url) ? grp.logos[0].url : ""
+        logoUrl: (grp._browsing && grp._browseSlot === 0 && grp._browseIdx >= 0
+                && grp.chooserCandidates && grp.chooserCandidates[grp._browseIdx])
+            ? grp.chooserCandidates[grp._browseIdx].url
+            : ((Array.isArray(grp.logos) && grp.logos.length === 1 && grp.logos[0].url) ? grp.logos[0].url : "")
+        transform: Translate {
+            x: (grp._browsing && grp._browseSlot === 0 && grp._browseIdx >= 0)
+                ? (1 - grp._swipeProg) * grp._swipeDir * 26 : 0
+        }
         cachedBbox: (Array.isArray(grp.logos) && grp.logos.length === 1) ? (grp.logos[0].bbox || null) : null
         artistName: grp.artistName
         fontSize: grp.fontSize
@@ -390,14 +446,21 @@ Item {
                 }
 
                 ArtistLogo {
-                    opacity: (grp._browsing && grp._browseSlot === index && grp._browseIdx >= 0) ? 0 : 1
+                    opacity: (grp._browsing && grp._browseSlot === index && grp._browseIdx >= 0) ? grp._swipeProg : 1
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(grp._slotMaxW, Math.max(22, implicitWidth))
                     height: Math.max(16, Math.ceil(grp._slotLogoH))
                     maxWidth: grp._slotMaxW
                     logoHeight: grp._slotLogoH
                     logoEnabled: grp.logoEnabled
-                    logoUrl: (modelData && modelData.url) ? modelData.url : ""
+                    logoUrl: (grp._browsing && grp._browseSlot === index && grp._browseIdx >= 0
+                            && grp.chooserCandidates && grp.chooserCandidates[grp._browseIdx])
+                        ? grp.chooserCandidates[grp._browseIdx].url
+                        : ((modelData && modelData.url) ? modelData.url : "")
+                    transform: Translate {
+                        x: (grp._browsing && grp._browseSlot === index && grp._browseIdx >= 0)
+                            ? (1 - grp._swipeProg) * grp._swipeDir * 26 : 0
+                    }
                     cachedBbox: (modelData && modelData.bbox) ? modelData.bbox : null
                     artistName: (modelData && modelData.name) ? modelData.name : ""
                     fontSize: Math.max(8, Math.round(grp.fontSize * 0.86))
@@ -490,30 +553,6 @@ Item {
             }
             var seg = grp._segmentAtX(mouse.x)
             grp._enterBrowse(seg.key, seg.name, seg.slot)
-        }
-    }
-
-    // Browse preview: swipes in over the browsed segment's logo. The
-    // top click layer above it confirms the choice on click.
-    Item {
-        property bool _isBrowsePreview: true
-        z: 15
-        visible: grp._browsing && grp._browseIdx >= 0
-        x: grp._browseX + (1 - grp._swipeProg) * grp._swipeDir * 26
-        y: grp._browseY
-        width: grp._browseW
-        height: grp._browseH
-        opacity: grp._swipeProg
-
-        Image {
-            anchors.fill: parent
-            source: (grp.chooserCandidates && grp._browseIdx >= 0
-                    && grp.chooserCandidates[grp._browseIdx])
-                ? grp.chooserCandidates[grp._browseIdx].url : ""
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            smooth: true
-            cache: true
         }
     }
 
