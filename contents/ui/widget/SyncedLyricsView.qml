@@ -162,15 +162,14 @@ Item {
         }
 
         var diff = currentPositionMs - _displayMs
-        if (diff < 0 && diff > -500) {
-            // Gently slew anchor without jumping _displayMs backwards.
-            _anchorMs = _displayMs + diff * 0.15
+        if (diff > -500 && diff < 1500) {
+            // Slew the anchor toward the reported position (35% per tick)
+            // in BOTH directions; never jump _displayMs on a tick. The
+            // monotonic guard in onTriggered freezes briefly instead of
+            // stepping when the anchor sits behind _displayMs. A forward
+            // snap here translated directly into a visible sweep jerk.
+            _anchorMs = _displayMs + diff * 0.35
             _anchorElapsed = frameAnim.elapsedTime
-        } else if (diff >= 0 && diff <= 1500) {
-            _anchorMs = currentPositionMs
-            _anchorElapsed = frameAnim.elapsedTime
-            if (currentPositionMs > _displayMs)
-                _displayMs = currentPositionMs
         } else {
             _anchorMs = currentPositionMs
             _anchorElapsed = frameAnim.elapsedTime

@@ -2503,6 +2503,23 @@ PlasmoidItem {
             return words
         }
 
+        // Agent definitions (<ttm:agent> in the head): ids declared
+        // type="group" are joint-chorus voices (everyone singing).
+        // Providers disagree on the id (lrc.red v1000, Apple/Better
+        // Lyrics v3, ...), so group agents normalize to "v1000" below;
+        // a "person" agent keeps its id even when it happens to be v3.
+        var groupAgents = {}
+        var headEnd = content.indexOf("<body")
+        var headPart = headEnd >= 0 ? content.substring(0, headEnd) : content
+        var agRe = /<ttm:agent\b([^>]*)>/g
+        var agm
+        while ((agm = agRe.exec(headPart)) !== null) {
+            var agType = _ttmlAttr(agm[1], "type")
+            var agId = _ttmlAttr(agm[1], "xml:id")
+            if (agId !== "" && agType === "group")
+                groupAgents[agId] = true
+        }
+
         // Sections with a stack: <div> pushes its songPart ("" when it
         // carries none — that never replaces the current section),
         // </div> pops to the previous one. A <p> inherits begin/end
@@ -2634,8 +2651,11 @@ PlasmoidItem {
                         || /-\s*$/.test(wordText)
                 }
             }
+            var lineAgent = _ttmlAttr(pm[1], "ttm:agent")
+            if (lineAgent !== "" && groupAgents[lineAgent])
+                lineAgent = "v1000"
             result.push({ timestamp: lineB, endTimestamp: lineE, text: allText,
-                          agent: _ttmlAttr(pm[1], "ttm:agent"), sample: lineSample,
+                          agent: lineAgent, sample: lineSample,
                           section: stackSection(), words: lineWords })
         }
         result.sort(function(a, b) { return a.timestamp - b.timestamp })
