@@ -598,6 +598,7 @@ PlasmoidItem {
                 tx.executeSql("CREATE TABLE IF NOT EXISTS lyricsCache(trackKey TEXT PRIMARY KEY, synced TEXT, plain TEXT, lyricsfile TEXT, offsetMs INTEGER, ttmlTried INTEGER DEFAULT 0, meta TEXT DEFAULT '', lastUsedMs INTEGER DEFAULT 0)")
                 tx.executeSql("CREATE TABLE IF NOT EXISTS providerStats(provider TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, hits INTEGER NOT NULL DEFAULT 0, lastOkMs INTEGER NOT NULL DEFAULT 0, lastTryMs INTEGER NOT NULL DEFAULT 0)")
                 tx.executeSql("CREATE TABLE IF NOT EXISTS artistLogos(artistKey TEXT PRIMARY KEY, logoUrl TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', mbid TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', fetchedMs INTEGER NOT NULL DEFAULT 0, bboxJson TEXT NOT NULL DEFAULT '')")
+                tx.executeSql("CREATE TABLE IF NOT EXISTS metaCache(key TEXT PRIMARY KEY, value TEXT, fetchedMs INTEGER)")
                 var infoRs = tx.executeSql("PRAGMA table_info(lyricsCache)")
                 var hasTtmlTried = false
                 var hasMeta = false
@@ -3527,6 +3528,270 @@ PlasmoidItem {
         return ""
     }
 
+    // ── Apple Music editorial artwork (logo) ─────────────────────────
+    // Unofficial route used by other clients (Metrolist/SimpMusic):
+    // anonymous web-player JWT -> iTunes Search for the Apple artist id ->
+    // amp-api artist detail with extend=editorialArtwork. The logo lives
+    // at attributes.editorialArtwork.musicContentColorLogoTrimmed (a
+    // {w}x{h} URL template). Only reached when Fanart.tv and TheAudioDB
+    // both miss, so the token scrape (one bundle download, cached until
+    // the JWT expires) almost never runs. Any failure degrades to the
+    // pre-existing miss path with the usual negative caching.
+    property string _appleToken: ""
+    property real _appleTokenExpMs: 0
+    property bool _appleTokenFailed: false
+    property bool _appleTokenFetching: false
+    property bool _appleTokenLoaded: false
+    property var _appleTokenWaiters: []
+
+    function _b64DecodeAscii(str) {
+        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        var clean = ("" + str).replace(/-/g, "+").replace(/_/g, "/")
+        while (clean.length % 4)
+            clean += "="
+        var out = ""
+        var acc = 0, nbits = 0
+        for (var i = 0; i < clean.length; i++) {
+            var ch = clean.charAt(i)
+            if (ch === "=")
+                break
+            var v = abc.indexOf(ch)
+            if (v < 0)
+                continue
+            acc = (acc << 6) | v
+            nbits += 6
+            if (nbits >= 8) {
+                nbits -= 8
+                out += String.fromCharCode((acc >> nbits) & 0xff)
+            }
+        }
+        return out
+    }
+
+    function _jwtPartJson(part) {
+        try {
+            return JSON.parse(root._b64DecodeAscii(part))
+        } catch (e) {
+            return null
+        }
+    }
+
+    function _metaCacheGet(key) {
+        var db = _offsetDbConn()
+        if (!db)
+            return null
+        var row = null
+        try {
+            db.readTransaction(function(tx) {
+                var rs = tx.executeSql("SELECT value, fetchedMs FROM metaCache WHERE key = ?", [key])
+                if (rs.rows.length > 0) {
+                    var r = rs.rows.item(0)
+                    row = { value: r.value || "", fetchedMs: Number(r.fetchedMs) || 0 }
+                }
+            })
+        } catch (e) {
+            return null
+        }
+        return row
+    }
+
+    function _metaCacheSet(key, value) {
+        var db = _offsetDbConn()
+        if (!db)
+            return
+        try {
+            db.transaction(function(tx) {
+                tx.executeSql("INSERT OR REPLACE INTO metaCache(key, value, fetchedMs) VALUES (?, ?, ?)",
+                              [key, value || "", Date.now()])
+            })
+        } catch (e) { }
+    }
+
+    function _appleTokenFlush(tok) {
+        root._appleTokenFetching = false
+        if (tok)
+            root._appleTokenFailed = false
+        var waiters = root._appleTokenWaiters
+        root._appleTokenWaiters = []
+        for (var i = 0; i < waiters.length; i++)
+            waiters[i](tok)
+    }
+
+    function _appleTokenAccept(tok) {
+        var parts = ("" + tok).split(".")
+        if (parts.length !== 3)
+            return false
+        var head = root._jwtPartJson(parts[0])
+        var body = root._jwtPartJson(parts[1])
+        if (!head || !body || head.kid !== "WebPlayKid" || !body.exp)
+            return false
+        root._appleToken = tok
+        root._appleTokenExpMs = Number(body.exp) * 1000
+        root._metaCacheSet("appleJwt", tok)
+        return root._appleTokenExpMs > Date.now() + 60000
+    }
+
+    function _appleGetToken(cb, force) {
+        var now = Date.now()
+        if (!force && root._appleToken !== "" && root._appleTokenExpMs > now + 60000) {
+            cb(root._appleToken)
+            return
+        }
+        if (!force && !root._appleTokenLoaded) {
+            root._appleTokenLoaded = true
+            var stored = root._metaCacheGet("appleJwt")
+            if (stored && stored.value && root._appleTokenAccept(stored.value)) {
+                cb(root._appleToken)
+                return
+            }
+        }
+        if (root._appleTokenFailed && !force) {
+            cb("")
+            return
+        }
+        if (force) {
+            root._appleToken = ""
+            root._appleTokenExpMs = 0
+            root._appleTokenFailed = false
+        }
+        root._appleTokenWaiters.push(cb)
+        if (root._appleTokenFetching)
+            return
+        root._appleTokenFetching = true
+        var pageXhr = new XMLHttpRequest()
+        pageXhr.open("GET", "https://music.apple.com/us/browse")
+        pageXhr.onreadystatechange = function() {
+            if (pageXhr.readyState !== 4)
+                return
+            var srcs = []
+            if (pageXhr.status === 200) {
+                var re = /src="((?:https?:\/\/[^"]*\/assets\/|\/assets\/)index[^"]*\.js)"/g
+                var m
+                var html = pageXhr.responseText || ""
+                while ((m = re.exec(html)) !== null && srcs.length < 3)
+                    srcs.push(m[1])
+            }
+            if (srcs.length === 0) {
+                root._appleTokenFailed = true
+                root._appleTokenFlush("")
+                return
+            }
+            var tryBundle = function(idx) {
+                if (idx >= srcs.length) {
+                    root._appleTokenFailed = true
+                    root._appleTokenFlush("")
+                    return
+                }
+                var src = srcs[idx]
+                var url = src.indexOf("http") === 0 ? src : "https://music.apple.com" + src
+                var bx = new XMLHttpRequest()
+                bx.open("GET", url)
+                bx.onreadystatechange = function() {
+                    if (bx.readyState !== 4)
+                        return
+                    var found = ""
+                    if (bx.status === 200) {
+                        var jre = /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g
+                        var jm
+                        var js = bx.responseText || ""
+                        while ((jm = jre.exec(js)) !== null) {
+                            if (root._appleTokenAccept(jm[0])) {
+                                found = jm[0]
+                                break
+                            }
+                        }
+                    }
+                    if (found)
+                        root._appleTokenFlush(found)
+                    else
+                        tryBundle(idx + 1)
+                }
+                bx.send()
+            }
+            tryBundle(0)
+        }
+        pageXhr.send()
+    }
+
+    function _appleSearchArtistId(name, cb) {
+        var xhr = new XMLHttpRequest()
+        xhr.open("GET", "https://itunes.apple.com/search?term="
+            + encodeURIComponent(name) + "&entity=musicArtist&limit=1&lang=en_us")
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== 4)
+                return
+            var id = ""
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText)
+                    var res = (data && Array.isArray(data.results)) ? data.results : []
+                    if (res.length > 0 && res[0].artistId
+                            && root._artistLogoIdentityOk(name, res[0].artistName || "", ""))
+                        id = "" + res[0].artistId
+                } catch (e) { }
+            }
+            cb(id)
+        }
+        xhr.send()
+    }
+
+    function _appleEditorialLogoUrl(appleId, name, cb, retried) {
+        root._appleGetToken(function(tok) {
+            if (!tok) {
+                cb("")
+                return
+            }
+            var xhr = new XMLHttpRequest()
+            xhr.open("GET", "https://amp-api.music.apple.com/v1/catalog/us/artists/"
+                + encodeURIComponent(appleId)
+                + "?extend=editorialArtwork,hero,keyColor&art[url]=c,f&l=en-US&platform=web")
+            xhr.setRequestHeader("Authorization", "Bearer " + tok)
+            xhr.setRequestHeader("Origin", "https://music.apple.com")
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4)
+                    return
+                if ((xhr.status === 401 || xhr.status === 403) && !retried) {
+                    root._appleGetToken(function(tok2) {
+                        if (!tok2) {
+                            cb("")
+                            return
+                        }
+                        root._appleEditorialLogoUrl(appleId, name, cb, true)
+                    }, true)
+                    return
+                }
+                var url = ""
+                if (xhr.status === 200) {
+                    try {
+                        var data = JSON.parse(xhr.responseText)
+                        var arr = (data && Array.isArray(data.data)) ? data.data : []
+                        var attrs = (arr.length > 0 && arr[0].attributes) ? arr[0].attributes : null
+                        if (attrs && root._artistLogoIdentityOk(name, attrs.name || "", "")) {
+                            var ed = attrs.editorialArtwork || {}
+                            var cands = [ed.musicContentColorLogoTrimmed, ed.musicContentColorLogo,
+                                         ed.artistLogo, attrs.artistLogo]
+                            for (var ci = 0; ci < cands.length && url === ""; ci++) {
+                                var c = cands[ci]
+                                if (!c || !c.url)
+                                    continue
+                                var sw = parseInt(c.width, 10) || 0
+                                var sh = parseInt(c.height, 10) || 0
+                                var tw = sw > 0 ? Math.min(1000, sw) : 1000
+                                var th = (sw > 0 && sh > 0) ? Math.max(1, Math.round(sh * tw / sw)) : tw
+                                var u = ("" + c.url).replace("{w}", tw).replace("{h}", th)
+                                    .replace("{c}", "bb").replace("{f}", "png")
+                                if (u.indexOf("mzstatic.com") >= 0 && root._validLogoUrl(u))
+                                    url = u
+                            }
+                        }
+                    } catch (e) { url = "" }
+                }
+                cb(url)
+            }
+            xhr.send()
+        }, retried === true)
+    }
+
     function _resolveArtistWithFallback(slotIdx, item, reqId, onDone) {
         var key = item.key
         var name = item.name
@@ -3542,6 +3807,24 @@ PlasmoidItem {
             if (slotIdx >= 0)
                 root._updateLogoEntry(slotIdx, key, name, url, bbox || null, src)
             onDone(status === "ok")
+        }
+
+        function queryAppleEditorial(fallbackMbid) {
+            root._logoLastNetMs = Date.now()
+            root._appleSearchArtistId(name, function(appleId) {
+                if (reqId !== root._logoReqId) return
+                if (!appleId) {
+                    finish("", "", fallbackMbid, "miss", null)
+                    return
+                }
+                root._appleEditorialLogoUrl(appleId, name, function(url) {
+                    if (reqId !== root._logoReqId) return
+                    if (url)
+                        finish(url, "apple", fallbackMbid, "ok", null)
+                    else
+                        finish("", "", fallbackMbid, "miss", null)
+                }, false)
+            })
         }
 
         function queryTheAudioDb(allowFanartFollowup) {
@@ -3563,7 +3846,7 @@ PlasmoidItem {
                     }
                 }
                 if (!matched) {
-                    finish("", "", cachedMbid, "miss", null)
+                    queryAppleEditorial(cachedMbid)
                     return
                 }
                 var tadbLogo = root._validLogoUrl(matched.strArtistLogo) ? ("" + matched.strArtistLogo).trim() : ""
@@ -3573,7 +3856,7 @@ PlasmoidItem {
                 } else if (tadbLogo) {
                     finish(tadbLogo, "theaudiodb", mbid, "ok", null)
                 } else {
-                    finish("", "", mbid, "miss", null)
+                    queryAppleEditorial(mbid)
                 }
             })
         }
