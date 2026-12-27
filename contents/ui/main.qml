@@ -599,7 +599,6 @@ PlasmoidItem {
                 tx.executeSql("CREATE TABLE IF NOT EXISTS providerStats(provider TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, hits INTEGER NOT NULL DEFAULT 0, lastOkMs INTEGER NOT NULL DEFAULT 0, lastTryMs INTEGER NOT NULL DEFAULT 0)")
                 tx.executeSql("CREATE TABLE IF NOT EXISTS artistLogos(artistKey TEXT PRIMARY KEY, logoUrl TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', mbid TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', fetchedMs INTEGER NOT NULL DEFAULT 0, bboxJson TEXT NOT NULL DEFAULT '')")
                 tx.executeSql("CREATE TABLE IF NOT EXISTS metaCache(key TEXT PRIMARY KEY, value TEXT, fetchedMs INTEGER)")
-                tx.executeSql("CREATE TABLE IF NOT EXISTS artistLogoChoices(artistKey TEXT PRIMARY KEY, choicesJson TEXT, chosenIdx INTEGER, fetchedMs INTEGER)")
                 var infoRs = tx.executeSql("PRAGMA table_info(lyricsCache)")
                 var hasTtmlTried = false
                 var hasMeta = false
@@ -3492,10 +3491,6 @@ PlasmoidItem {
     }
 
     function _updateLogoEntry(slotIdx, key, name, logoUrl, bbox, source) {
-        var tr = root._applyStoredLogoChoice(key, logoUrl, source, bbox)
-        logoUrl = tr.url
-        source = tr.source
-        bbox = tr.bbox
         var arr = Array.isArray(root._artistLogos) ? root._artistLogos.slice() : []
         if (slotIdx < 0 || slotIdx >= arr.length) return
         arr[slotIdx] = { key: key, name: name, url: logoUrl || "", bbox: bbox || null, source: source || "" }
@@ -3797,291 +3792,6 @@ PlasmoidItem {
         }, retried === true)
     }
 
-    // ── Logo chooser data: per-artist candidate lists + picked variant ──
-    // Candidates are gathered lazily the first time the in-widget chooser
-    // opens for an artist (Apple editorial, Fanart.tv variants,
-    // TheAudioDB); the automatic chain above stays untouched and free.
-    // A stored choice (chosenIdx, -1 = automatic by source priority)
-    // overrides the displayed logo through _applyStoredLogoChoice.
-    property var _logoChooserCandidates: []
-    property int _logoChooserChosenIdx: -1
-    property bool _logoChooserLoading: false
-    property string _logoChooserArtist: ""
-    property string _logoChooserKey: ""
-    property int _chooserReqId: 0
-
-    function _readLogoChoice(key) {
-        if (!key) return null
-        var db = _offsetDbConn()
-        if (!db) return null
-        var row = null
-        try {
-            db.readTransaction(function(tx) {
-                var rs = tx.executeSql(
-                    "SELECT choicesJson, chosenIdx, fetchedMs FROM artistLogoChoices WHERE artistKey = ?",
-                    [key])
-                if (rs.rows.length > 0) {
-                    var r = rs.rows.item(0)
-                    var cands = []
-                    try { cands = JSON.parse(r.choicesJson || "[]") } catch (e) { cands = [] }
-                    row = { candidates: Array.isArray(cands) ? cands : [],
-                            chosenIdx: (r.chosenIdx === null || r.chosenIdx === undefined
-                                        || ("" + r.chosenIdx) === "")
-                                ? -1 : parseInt(r.chosenIdx, 10),
-                            fetchedMs: Number(r.fetchedMs) || 0 }
-                }
-            })
-        } catch (e) {
-            return null
-        }
-        return row
-    }
-
-    function _writeLogoChoice(key, candidates, chosenIdx) {
-        if (!key) return
-        var db = _offsetDbConn()
-        if (!db) return
-        try {
-            db.transaction(function(tx) {
-                tx.executeSql(
-                    "INSERT OR REPLACE INTO artistLogoChoices(artistKey, choicesJson, chosenIdx, fetchedMs) VALUES (?, ?, ?, ?)",
-                    [key, JSON.stringify(candidates || []), chosenIdx, Date.now()])
-                var cntRs = tx.executeSql("SELECT COUNT(*) AS n FROM artistLogoChoices")
-                var excess = (cntRs.rows.length > 0 ? (Number(cntRs.rows.item(0).n) || 0) : 0) - 400
-                if (excess > 0)
-                    tx.executeSql("DELETE FROM artistLogoChoices WHERE artistKey IN "
-                        + "(SELECT artistKey FROM artistLogoChoices ORDER BY fetchedMs ASC LIMIT ?)",
-                        [excess])
-            })
-        } catch (e) { }
-    }
-
-    function _applyStoredLogoChoice(key, url, source, bbox) {
-        var choice = root._readLogoChoice(key)
-        if (!choice || !choice.candidates || choice.candidates.length === 0)
-            return { url: url || "", source: source || "", bbox: bbox || null }
-        var pick = null
-        if (choice.chosenIdx >= 0 && choice.candidates[choice.chosenIdx])
-            pick = choice.candidates[choice.chosenIdx]
-        else
-            pick = choice.candidates[0]
-        if (!pick || !pick.url || pick.url === url)
-            return { url: url || "", source: source || "", bbox: bbox || null }
-        return { url: pick.url, source: pick.source || source || "", bbox: null }
-    }
-
-    function _applyLogoChoiceToEntries(key) {
-        var stored = root._readLogoChoice(key)
-        if (!stored || !stored.candidates || stored.candidates.length === 0)
-            return
-        var pick = (stored.chosenIdx >= 0 && stored.candidates[stored.chosenIdx])
-            ? stored.candidates[stored.chosenIdx] : stored.candidates[0]
-        if (!pick || !pick.url)
-            return
-        var arr = Array.isArray(root._artistLogos) ? root._artistLogos.slice() : []
-        var changed = false
-        for (var i = 0; i < arr.length; i++) {
-            if (arr[i] && arr[i].key === key && arr[i].url !== pick.url) {
-                arr[i] = { key: arr[i].key, name: arr[i].name, url: pick.url,
-                           bbox: null, source: pick.source || arr[i].source || "" }
-                changed = true
-            }
-        }
-        if (!changed && !(arr.length > 0 && arr[0] && arr[0].key === key && arr[0].url === pick.url))
-            return
-        if (changed)
-            root._artistLogos = arr
-        if (arr.length > 0 && arr[0] && arr[0].key === key) {
-            root._artistLogoUrl = arr[0].url
-            root._artistLogoBbox = null
-            root._artistLogoSource = arr[0].source || ""
-        }
-        var row = root._readArtistLogoCache(key)
-        root._writeArtistLogoCache(key, pick.url, pick.source || "", row ? row.mbid : "", "ok", null)
-    }
-
-    function _pickFanartCandidates(data) {
-        var out = []
-        if (!data) return out
-        var seen = {}
-        var lists = [data.hdmusiclogo, data.musiclogo]
-        for (var li = 0; li < lists.length; li++) {
-            var arr = lists[li]
-            if (!Array.isArray(arr)) continue
-            for (var i = 0; i < arr.length; i++) {
-                var item = arr[i]
-                if (!item || !root._validLogoUrl(item.url) || seen[item.url]) continue
-                seen[item.url] = true
-                var lang = ("" + (item.lang || "")).toLowerCase()
-                var likes = parseInt(item.likes, 10)
-                if (isNaN(likes)) likes = 0
-                out.push({ url: item.url, source: "fanart.tv", likes: likes,
-                           lang: lang, score: (lang === "en" || lang === "" ? 10000 : 0) + likes })
-            }
-        }
-        out.sort(function(a, b) { return b.score - a.score })
-        return out.slice(0, 5)
-    }
-
-    function _gatherLogoCandidates(key, name, reqId, cb) {
-        var cands = []
-        function stepFanart() {
-            if (reqId !== root._chooserReqId) return
-            if (root._artistLogoFanartKey === "") {
-                stepTadb()
-                return
-            }
-            var row = root._readArtistLogoCache(key)
-            var mbid = row ? (row.mbid || "") : ""
-            function haveMbid(m) {
-                if (reqId !== root._chooserReqId) return
-                if (!m) {
-                    stepTadb()
-                    return
-                }
-                root._logoLastNetMs = Date.now()
-                var fx = new XMLHttpRequest()
-                fx.open("GET", "https://webservice.fanart.tv/v3/music/" + encodeURIComponent(m)
-                    + "?api_key=" + encodeURIComponent(root._artistLogoFanartKey))
-                fx.onreadystatechange = function() {
-                    if (fx.readyState !== 4 || reqId !== root._chooserReqId) return
-                    if (fx.status === 200) {
-                        try {
-                            var fc = root._pickFanartCandidates(JSON.parse(fx.responseText))
-                            for (var i = 0; i < fc.length; i++) cands.push(fc[i])
-                        } catch (e) { }
-                    }
-                    stepTadb()
-                }
-                fx.send()
-            }
-            if (mbid) {
-                haveMbid(mbid)
-                return
-            }
-            root._logoLastNetMs = Date.now()
-            var mx = new XMLHttpRequest()
-            mx.open("GET", "https://musicbrainz.org/ws/2/artist/?query="
-                + encodeURIComponent("artist:\"" + name + "\"") + "&fmt=json&limit=5")
-            mx.setRequestHeader("User-Agent",
-                "LiquidGlassMusicWidget/1.0 (https://github.com/jaxparrow07/macos-widgets)")
-            mx.onreadystatechange = function() {
-                if (mx.readyState !== 4 || reqId !== root._chooserReqId) return
-                var found = ""
-                if (mx.status === 200) {
-                    try {
-                        var md = JSON.parse(mx.responseText)
-                        var alist = (md && Array.isArray(md.artists)) ? md.artists : []
-                        for (var i = 0; i < alist.length; i++) {
-                            var a = alist[i]
-                            var sc = parseInt(a.score, 10)
-                            if (a && a.id && (isNaN(sc) || sc >= 88)
-                                    && root._artistLogoIdentityOk(name, a.name, "")) {
-                                found = a.id
-                                break
-                            }
-                        }
-                    } catch (e) { }
-                }
-                haveMbid(found)
-            }
-            mx.send()
-        }
-        function stepTadb() {
-            if (reqId !== root._chooserReqId) return
-            root._logoLastNetMs = Date.now()
-            var tx2 = new XMLHttpRequest()
-            tx2.open("GET", "https://www.theaudiodb.com/api/v1/json/123/search.php?s="
-                + encodeURIComponent(name))
-            tx2.onreadystatechange = function() {
-                if (tx2.readyState !== 4 || reqId !== root._chooserReqId) return
-                if (tx2.status === 200) {
-                    try {
-                        var td = JSON.parse(tx2.responseText)
-                        var tlist = (td && Array.isArray(td.artists)) ? td.artists : []
-                        for (var i = 0; i < tlist.length; i++) {
-                            var a = tlist[i]
-                            if (a && root._artistLogoIdentityOk(name, a.strArtist, a.strArtistAlternate)) {
-                                if (root._validLogoUrl(a.strArtistLogo))
-                                    cands.push({ url: ("" + a.strArtistLogo).trim(), source: "theaudiodb", likes: 0, lang: "" })
-                                break
-                            }
-                        }
-                    } catch (e) { }
-                }
-                cb(cands)
-            }
-            tx2.send()
-        }
-        root._logoLastNetMs = Date.now()
-        root._appleSearchArtistId(name, function(appleId) {
-            if (reqId !== root._chooserReqId) return
-            if (!appleId) {
-                stepFanart()
-                return
-            }
-            root._appleEditorialLogoUrl(appleId, name, function(url) {
-                if (reqId !== root._chooserReqId) return
-                if (url)
-                    cands.push({ url: url, source: "apple", likes: 0, lang: "" })
-                stepFanart()
-            }, false)
-        })
-    }
-
-    function _openLogoChooser(key, name, slotIdx) {
-        if (!root._artistLogoEnabled)
-            return
-        root._chooserReqId++
-        var reqId = root._chooserReqId
-        var k = key || ""
-        if (k === "") {
-            var parts = root._splitCollabArtists(name)
-            k = root._logoNormalizeKey(parts.length > 0 ? parts[0].name : name)
-        }
-        root._logoChooserKey = k
-        root._logoChooserArtist = name
-        var stored = root._readLogoChoice(k)
-        if (stored && stored.candidates.length > 0) {
-            root._logoChooserCandidates = stored.candidates
-            root._logoChooserChosenIdx = stored.chosenIdx
-            root._logoChooserLoading = false
-            return
-        }
-        root._logoChooserCandidates = []
-        root._logoChooserChosenIdx = stored ? stored.chosenIdx : -1
-        root._logoChooserLoading = true
-        root._gatherLogoCandidates(k, name, reqId, function(cands) {
-            if (reqId !== root._chooserReqId) return
-            var chosen = -1
-            var prev = root._readLogoChoice(k)
-            if (prev && prev.chosenIdx >= 0 && prev.candidates[prev.chosenIdx]) {
-                var pu = prev.candidates[prev.chosenIdx].url
-                for (var i = 0; i < cands.length; i++) {
-                    if (cands[i].url === pu) {
-                        chosen = i
-                        break
-                    }
-                }
-            }
-            root._writeLogoChoice(k, cands, chosen)
-            root._logoChooserCandidates = cands
-            root._logoChooserChosenIdx = chosen
-            root._logoChooserLoading = false
-            root._applyLogoChoiceToEntries(k)
-        })
-    }
-
-    function _setLogoChoice(key, idx) {
-        var stored = root._readLogoChoice(key)
-        if (!stored)
-            return
-        root._writeLogoChoice(key, stored.candidates, idx)
-        if (root._logoChooserKey === key)
-            root._logoChooserChosenIdx = idx
-        root._applyLogoChoiceToEntries(key)
-    }
-
     function _resolveArtistWithFallback(slotIdx, item, reqId, onDone) {
         var key = item.key
         var name = item.name
@@ -4311,8 +4021,7 @@ PlasmoidItem {
             var it = useList[i]
             var st = cacheState(it.key)
             if (st.freshOk) {
-                var trc = root._applyStoredLogoChoice(it.key, st.cached.logoUrl, st.cached.source, st.cached.bbox)
-                entries.push({ key: it.key, name: it.name, url: trc.url, bbox: trc.bbox, source: trc.source })
+                entries.push({ key: it.key, name: it.name, url: st.cached.logoUrl, bbox: st.cached.bbox, source: st.cached.source })
                 if (st.wantsFanart)
                     queue.push({ slotIdx: i, key: it.key, name: it.name, isFullCheck: false })
             } else {
@@ -4625,11 +4334,6 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 artistThumbUrl: root._artistThumbUrl
-                logoChooserCandidates: root._logoChooserCandidates
-                logoChooserChosenIdx: root._logoChooserChosenIdx
-                logoChooserLoading: root._logoChooserLoading
-                onLogoChoiceRequested: function(k, n, s) { root._openLogoChooser(k, n, s) }
-                onLogoChoiceSelected: function(k, i) { root._setLogoChoice(k, i) }
                 position: root.position
                 length: root.length
                 lyricsAccentColor: root._hasSampledColor ? root._sampledTint : root.colorTokens.accent
@@ -4755,11 +4459,6 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 artistThumbUrl: root._artistThumbUrl
-                logoChooserCandidates: root._logoChooserCandidates
-                logoChooserChosenIdx: root._logoChooserChosenIdx
-                logoChooserLoading: root._logoChooserLoading
-                onLogoChoiceRequested: function(k, n, s) { root._openLogoChooser(k, n, s) }
-                onLogoChoiceSelected: function(k, i) { root._setLogoChoice(k, i) }
                 position: root.position
                 length: root.length
                 onTogglePlaying: root.togglePlaying()
@@ -4846,11 +4545,6 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 artistThumbUrl: root._artistThumbUrl
-                logoChooserCandidates: root._logoChooserCandidates
-                logoChooserChosenIdx: root._logoChooserChosenIdx
-                logoChooserLoading: root._logoChooserLoading
-                onLogoChoiceRequested: function(k, n, s) { root._openLogoChooser(k, n, s) }
-                onLogoChoiceSelected: function(k, i) { root._setLogoChoice(k, i) }
                 position: root.position
                 length: root.length
                 onTogglePlaying: root.togglePlaying()
