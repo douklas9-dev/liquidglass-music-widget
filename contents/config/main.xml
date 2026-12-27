@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+
+    <group name="General">
+        <entry name="styleMode" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="autoStyle" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="styleFadeMs" type="Int">
+            <default>150</default>
+        </entry>
+        <entry name="appearance" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="cornerRadius" type="Int">
+            <default>100</default>
+        </entry>
+        <entry name="roundnessX10" type="Int">
+            <default>75</default>
+        </entry>
+        <entry name="refractThickness" type="Int">
+            <default>35</default>
+        </entry>
+        <entry name="refractIORx100" type="Int">
+            <default>170</default>
+        </entry>
+        <entry name="refractScale" type="Int">
+            <default>65</default>
+        </entry>
+        <entry name="tintAlphaPct" type="Int">
+            <default>10</default>
+        </entry>
+        <entry name="chromaStrengthPct" type="Int">
+            <default>30</default>
+        </entry>
+        <entry name="specStrengthPct" type="Int">
+            <default>70</default>
+        </entry>
+        <entry name="blurRadiusPx" type="Int">
+            <default>30</default>
+        </entry>
+        <entry name="blurAlgorithm" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="realtimeRefraction" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsBlur" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsBlurPast" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsBlurStrength" type="Int">
+            <default>100</default>
+        </entry>
+        <entry name="showTrackTitleInLyrics" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsButtonShowLabel" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsActiveOpacity" type="Int">
+            <default>100</default>
+        </entry>
+        <entry name="lyricsInactiveOpacity" type="Int">
+            <default>40</default>
+        </entry>
+        <entry name="lyricsFontSizeWide" type="Int">
+            <default>77</default>
+        </entry>
+        <entry name="lyricsFontSizeTall" type="Int">
+            <default>55</default>
+        </entry>
+        <entry name="lyricsKaraoke" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsEstimateKaraoke" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsOffsetMs" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="lyricsSoftEdge" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsInterludeSecs" type="Int">
+            <default>4</default>
+        </entry>
+        <entry name="lyricsInterludeDots" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsEndCard" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsEndCardDetails" type="Int">
+            <default>1</default>
+        </entry>
+        <entry name="lyricsEndCardAlways" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsScrub" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsSectionTicks" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsTrackFade" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsLineAdvanceMs" type="Int">
+            <default>200</default>
+        </entry>
+        <entry name="lyricsAlignPct" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="lyricsScrollMs" type="Int">
+            <default>260</default>
+        </entry>
+        <entry name="lyricsPerSongOffset" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsApiPreferred" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="lyricsApiLrcRedEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsApiBetterEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsApiLastwaveEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsApiLrclibEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="artRefreshEnabled" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="artistLogoEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="artistLogoFanartKey" type="String">
+            <default></default>
+        </entry>
+        <entry name="titleOverflowMode" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="titleScrollSpeed" type="Int">
+            <default>22</default>
+        </entry>
+        <entry name="liveStreamBadge" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="adaptiveMediaArt" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="artworkMetaPeek" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsDynamicVoiceAccent" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsVoiceBars" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsVoiceBarsSolo" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsSectionCue" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="lyricsWordEmphasis" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="playerFilter" type="String">
+            <default></default>
+        </entry>
+        <entry name="filterMode" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="autoHideEnabled" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="autoHideTimeout" type="Int">
+            <default>30</default>
+        </entry>
+    </group>
+</kcfg>
