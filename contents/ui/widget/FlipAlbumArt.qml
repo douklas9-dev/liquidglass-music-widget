@@ -177,6 +177,15 @@ Item {
         repeat: false
         onTriggered: {
             if (!flip._placeholderPending) return
+            // A load/transition is in flight: it is the newer intent and
+            // must finish first. Re-check shortly instead of forcing the
+            // placeholder in as a third element mid-flip.
+            if (flip._state !== 0) {
+                placeholderTimer.interval = 250
+                placeholderTimer.restart()
+                return
+            }
+            placeholderTimer.interval = 900
             var u = flip._pendingPlaceholderUrl
             var d = flip._pendingPlaceholderDir
             flip._placeholderPending = false
@@ -372,6 +381,7 @@ Item {
                 _pendingPlaceholderUrl = url
                 _pendingPlaceholderDir = dir
                 _placeholderPending = true
+                placeholderTimer.interval = 900
                 placeholderTimer.restart()
                 return
             }

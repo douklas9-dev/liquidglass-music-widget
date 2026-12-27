@@ -1452,7 +1452,7 @@ Item {
                 var line = lv.syncedLyrics[_lineIndex]
                 return (line && line.agent) ? line.agent : ""
             }
-            readonly property bool _isCenterChorus: _voiceAgent === "v1000" || _voiceAgent === "v2000"
+            readonly property bool _isCenterChorus: _voiceAgent === "v1000"
             readonly property bool _isSecondary: {
                 var line = lv.syncedLyrics[_lineIndex]
                 if (!line) return false
@@ -2956,7 +2956,7 @@ Item {
     function _lineVoiceKind(line) {
         if (!line) return "none"
         var ag = line.agent ? line.agent : ""
-        if (ag === "v1000" || ag === "v2000") return "both"
+        if (ag === "v1000") return "both"
         if (line.sample === true) return "right"
         if (ag !== "" && ag !== lv._primaryAgent) return "right"
         return "left"
