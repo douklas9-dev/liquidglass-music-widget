@@ -150,6 +150,18 @@ Item {
     // apply immediately instead of waiting out the debounce below.
     property bool placeholderImmediate: false
 
+    onPlaceholderImmediateChanged: {
+        if (placeholderImmediate && _placeholderPending) {
+            placeholderTimer.stop()
+            var u = _pendingPlaceholderUrl
+            var d = _pendingPlaceholderDir
+            _placeholderPending = false
+            _pendingPlaceholderUrl = ""
+            _pendingPlaceholderDir = 1
+            _processChange(u, d, true)
+        }
+    }
+
     // Placeholder arrivals (empty / no_album) are debounced: players often
     // publish the new track before its art URL, and main.qml drops to the
     // placeholder in between. Flipping to it would insert a third element

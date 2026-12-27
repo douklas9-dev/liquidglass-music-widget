@@ -214,9 +214,10 @@ PlasmoidItem {
     // The glass tint only applies while there is media context (a loaded
     // album/track or active playback). With nothing playing the widget looks
     // as if the Appearance tint were 0%.
+    // Stale artist/album metadata from a stopped player must NOT keep
+    // the tint alive: with nothing loaded the widget rests at tint 0%.
     readonly property bool _glassTintActive: root.isPlaying
         || (root.track !== "" && root.track !== "Not Playing")
-        || root.album !== "" || root.artist !== ""
     readonly property real _glassTintAlphaActive: colors.isGlass
         ? (root._hasSampledColor
             ? Math.max(plasmoid.configuration.tintAlphaPct / 100, 0.15)
