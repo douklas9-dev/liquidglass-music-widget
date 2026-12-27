@@ -13,6 +13,9 @@ Item {
     property bool artistLogoEnabled: true
     property var artistLogos: []
     property string artistThumbUrl: ""
+    property var logoChooserCandidates: []
+    property int logoChooserChosenIdx: -1
+    property bool logoChooserLoading: false
     property int extraArtistCount: 0
     property string extraArtistNames: ""
     property string album: ""
@@ -85,6 +88,8 @@ Item {
     signal toggleLyrics()
     signal retryLyrics()
     signal artistLogoBboxComputed(string artistKey, string url, var bbox)
+    signal logoChoiceRequested(string artistKey, string artistName, int slotIdx)
+    signal logoChoiceSelected(string artistKey, int choiceIdx)
 
     readonly property real _m: Math.round(width * 0.08)
     readonly property real _s: width
@@ -229,6 +234,12 @@ id: albumArtItem
                     logoEnabled: layout.artistLogoEnabled
                     logos: layout.artistLogos
                     artistThumbUrl: layout.artistThumbUrl
+                    chooserCandidates: layout.logoChooserCandidates
+                    chooserChosenIdx: layout.logoChooserChosenIdx
+                    chooserLoading: layout.logoChooserLoading
+                    accentColor: layout.accentColor
+                    onLogoClicked: function(k, n, s) { layout.logoChoiceRequested(k, n, s) }
+                    onLogoChosen: function(k, i) { layout.logoChoiceSelected(k, i) }
                     extraArtistCount: layout.extraArtistCount
                     extraArtistNames: layout.extraArtistNames
                     artistName: layout.artist
