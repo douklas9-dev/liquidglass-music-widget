@@ -317,7 +317,7 @@ Item {
     ArtistLogo {
         id: singleLogo
         opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName
-            && !(grp._browsing && grp._browseSlot === 0)) ? 1 : 0
+            && !(grp._browsing && grp._browseSlot === 0 && grp._browseIdx >= 0)) ? 1 : 0
         scale: grp._showHoverName ? 0.96 : 1.0
         transformOrigin: Item.Center
         visible: opacity > 0.005
@@ -390,7 +390,7 @@ Item {
                 }
 
                 ArtistLogo {
-                    opacity: (grp._browsing && grp._browseSlot === index) ? 0 : 1
+                    opacity: (grp._browsing && grp._browseSlot === index && grp._browseIdx >= 0) ? 0 : 1
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(grp._slotMaxW, Math.max(22, implicitWidth))
                     height: Math.max(16, Math.ceil(grp._slotLogoH))
