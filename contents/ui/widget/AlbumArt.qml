@@ -15,6 +15,11 @@ Item {
     property real naturalAspectRatio: 1.0
     property string _natMeasuredUrl: ""
     readonly property bool _isLocalFile: art.artUrl.indexOf("file://") === 0
+    // Placeholder shipped by main.qml when nothing is playing / no art:
+    // render a plain translucent gray square instead of the opaque
+    // music-note image.
+    readonly property bool _isNoAlbumArt: art.artUrl.indexOf("no_album.png") >= 0
+    readonly property bool _showGrayPlaceholder: _isNoAlbumArt || art.artUrl === ""
     // Adaptive high-sharpness decode: decode at 2x physical pixels (512..1024 px,
     // quantized to 128 px buckets) so mipmapped downsampling matches native crispness
     // without re-decoding on every layout-morph frame or bloating RAM on 4K covers.
@@ -134,8 +139,11 @@ Item {
         anchors.fill: parent
         color: art.fallbackColor
         radius: Math.min(art.radius, width / 2, height / 2)
-        opacity: 0.3
-        visible: art.artUrl === "" || coverImage.status !== Image.Ready
+        // No-music placeholder: plain gray square at 60% opacity (glass
+        // shows through) instead of the opaque music-note image. The
+        // lighter 0.3 during an actual cover load stays as before.
+        opacity: art._showGrayPlaceholder ? 0.6 : 0.3
+        visible: art._showGrayPlaceholder || coverImage.status !== Image.Ready
     }
 
     // Play/pause physical breathing: subtle shrink + soft desaturation &
@@ -158,7 +166,7 @@ Item {
         maskSource: roundMask
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
-        visible: art.artUrl !== ""
+        visible: art.artUrl !== "" && !art._isNoAlbumArt
     }
 
     Kirigami.Icon {
@@ -168,6 +176,7 @@ Item {
         source: "media-optical-audio"
         color: art.fallbackIconColor
         opacity: 0.4
-        visible: art.artUrl === "" || coverImage.status === Image.Error
+        visible: (art.artUrl === "" || coverImage.status === Image.Error)
+            && !art._isNoAlbumArt
     }
 }
