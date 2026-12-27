@@ -3171,7 +3171,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 0
-            duration: 110
+            duration: 260
             easing.type: Easing.InOutCubic
             onFinished: {
                 if (!bar._reanchoring) return
@@ -3190,7 +3190,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 1
-            duration: 170
+            duration: 480
             easing.type: Easing.OutCubic
             onFinished: {
                 if (!bar._reanchoring) return
@@ -3268,20 +3268,6 @@ Item {
             _openProg = 0
         }
 
-        function snapOpen() {
-            closeGraceTimer.stop()
-            openAnim.stop()
-            closeAnim.stop()
-            _cancelReanchor()
-            _cancelHandoff()
-            _canScroll = false
-            _contentY = liveContentY
-            _contentH = liveH
-            _openProg = 1
-            _isOpen = true
-            _canScroll = true
-        }
-
         function _applyWantedTarget(targetY, targetH) {
             if (_reanchoring) {
                 _pendingY = targetY
@@ -3299,7 +3285,7 @@ Item {
                 // (first lines clamped at the top: _driveScroll snaps, so
                 // gating on _scrollAnim.running made the bar teleport
                 // while a seek/sync race sometimes let it glide).
-                var animateOk = lv.playing && !lv._isUserScrolling && !lv._seekSnap
+                var animateOk = !lv._isUserScrolling && !lv._seekSnap
                 var destContentY = _scrollAnim.running ? _scrollAnim.to : lyricsList.contentY
                 if (animateOk && oldVisible
                         && Math.abs(targetY - _contentY) > lv.baseFontSize * 3.2) {
