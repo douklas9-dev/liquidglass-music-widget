@@ -139,10 +139,10 @@ Item {
         anchors.fill: parent
         color: art.fallbackColor
         radius: Math.min(art.radius, width / 2, height / 2)
-        // No-music placeholder: plain gray square at 60% opacity (glass
-        // shows through) instead of the opaque music-note image. The
-        // lighter 0.3 during an actual cover load stays as before.
-        opacity: art._showGrayPlaceholder ? 0.6 : 0.3
+        // No-music placeholder: plain square in the card color at 30%
+        // opacity — the same translucent pill look as the inactive
+        // lyrics button — instead of the opaque music-note image.
+        opacity: 0.3
         visible: art._showGrayPlaceholder || coverImage.status !== Image.Ready
     }
 

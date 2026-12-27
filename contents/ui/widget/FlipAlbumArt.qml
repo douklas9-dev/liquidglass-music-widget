@@ -280,6 +280,7 @@ Item {
         width: parent.width
         height: parent.height
         radius: flip.radius
+        fallbackColor: flip.cardBackgroundColor
         playing: flip.playing
         fallbackIconColor: flip.fallbackIconColor
         opacity: flip._faceOpacity(true)
@@ -300,6 +301,7 @@ Item {
         width: parent.width
         height: parent.height
         radius: flip.radius
+        fallbackColor: flip.cardBackgroundColor
         playing: flip.playing
         fallbackIconColor: flip.fallbackIconColor
         opacity: flip._faceOpacity(false)
