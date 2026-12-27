@@ -11,6 +11,10 @@ Item {
     property real radius: 12
     property color fallbackColor: "#2c2c2e"
     property color fallbackIconColor: "#ffffff"
+    // Set by FlipAlbumArt while a face transition is running: the
+    // placeholder must not flash mid-flip (it returns the instant the
+    // transition settles).
+    property bool placeholderSuppressed: false
     // Natural image aspect ratio (width / height), updated when loaded.
     property real naturalAspectRatio: 1.0
     property string _natMeasuredUrl: ""
@@ -141,9 +145,23 @@ Item {
         radius: Math.min(art.radius, width / 2, height / 2)
         // No-music placeholder: plain square in the card color at 30%
         // opacity — the same translucent pill look as the inactive
-        // lyrics button — instead of the opaque music-note image.
+        // lyrics button — shown whenever the card is settled, but
+        // suppressed while FlipAlbumArt is mid-transition.
         opacity: 0.3
-        visible: art._showGrayPlaceholder || coverImage.status !== Image.Ready
+        visible: !art.placeholderSuppressed
+            && (art._showGrayPlaceholder || coverImage.status !== Image.Ready)
+    }
+
+    // Hairline edge for the empty card, so its silhouette reads as a
+    // glass tile even with a fully transparent fill.
+    Rectangle {
+        anchors.fill: parent
+        radius: Math.min(art.radius, width / 2, height / 2)
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(art.fallbackColor.r, art.fallbackColor.g,
+                              art.fallbackColor.b, 0.18)
+        visible: art._showGrayPlaceholder && !art.placeholderSuppressed
     }
 
     // Play/pause physical breathing: subtle shrink + soft desaturation &
@@ -175,8 +193,10 @@ Item {
         height: parent.height * 0.35
         source: "media-optical-audio"
         color: art.fallbackIconColor
-        opacity: 0.4
-        visible: (art.artUrl === "" || coverImage.status === Image.Error)
-            && !art._isNoAlbumArt
+        // Watermark note on the empty card (barely-there focal point);
+        // full-strength only for a genuinely empty/errored cover.
+        opacity: art._showGrayPlaceholder ? 0.20 : 0.4
+        visible: !art.placeholderSuppressed
+            && (art._showGrayPlaceholder || coverImage.status === Image.Error)
     }
 }

@@ -146,6 +146,30 @@ Item {
     property bool _ready: false
     property string _deferredUrl: ""
     property int _deferredDir: 1
+    // Placeholder arrivals (empty / no_album) are debounced: players often
+    // publish the new track before its art URL, and main.qml drops to the
+    // placeholder in between. Flipping to it would insert a third element
+    // (album1 -> placeholder -> album2). Hold the current cover instead;
+    // a real URL inside the window flips directly album1 -> album2, and
+    // only a genuine stop/no-art settles onto the placeholder.
+    property string _pendingPlaceholderUrl: ""
+    property int _pendingPlaceholderDir: 1
+    property bool _placeholderPending: false
+    Timer {
+        id: placeholderTimer
+        interval: 900
+        repeat: false
+        onTriggered: {
+            if (!flip._placeholderPending) return
+            var u = flip._pendingPlaceholderUrl
+            var d = flip._pendingPlaceholderDir
+            flip._placeholderPending = false
+            flip._pendingPlaceholderUrl = ""
+            flip._pendingPlaceholderDir = 1
+            flip._processChange(u, d, true)
+        }
+    }
+
     Timer {
         id: nextTransitionTimer
         interval: 0
@@ -281,6 +305,7 @@ Item {
         height: parent.height
         radius: flip.radius
         fallbackColor: flip.cardBackgroundColor
+        placeholderSuppressed: flip._state !== 0
         playing: flip.playing
         fallbackIconColor: flip.fallbackIconColor
         opacity: flip._faceOpacity(true)
@@ -302,6 +327,7 @@ Item {
         height: parent.height
         radius: flip.radius
         fallbackColor: flip.cardBackgroundColor
+        placeholderSuppressed: flip._state !== 0
         playing: flip.playing
         fallbackIconColor: flip.fallbackIconColor
         opacity: flip._faceOpacity(false)
@@ -319,9 +345,27 @@ Item {
 
     onArtUrlChanged: if (_ready) _processChange(artUrl, direction)
 
-    function _processChange(url, dir) {
+    function _processChange(url, dir, force) {
         var frontCanon = _showingA ? _faceACanonical : _faceBCanonical
         var backCanon  = _showingA ? _faceBCanonical : _faceACanonical
+
+        var isPlaceholderUrl = (url === "" || url.indexOf("no_album.png") >= 0)
+        if (!force && isPlaceholderUrl) {
+            var frontIsReal = frontCanon !== "" && frontCanon.indexOf("no_album.png") < 0
+            if (frontIsReal || _state === 2) {
+                _pendingPlaceholderUrl = url
+                _pendingPlaceholderDir = dir
+                _placeholderPending = true
+                placeholderTimer.restart()
+                return
+            }
+        }
+        if (!isPlaceholderUrl) {
+            placeholderTimer.stop()
+            _placeholderPending = false
+            _pendingPlaceholderUrl = ""
+            _pendingPlaceholderDir = 1
+        }
 
         if (url === "") {
             transAnim.stop()
