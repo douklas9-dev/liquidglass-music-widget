@@ -18,7 +18,7 @@ Item {
 
     signal clicked()
 
-    implicitWidth: showLabel ? pillRow.implicitWidth + Math.round(buttonSize * 0.9) : buttonSize
+    implicitWidth: showLabel ? _rowW + Math.round(buttonSize * 0.9) : buttonSize
     implicitHeight: buttonSize
     width: implicitWidth
     height: buttonSize
@@ -27,6 +27,12 @@ Item {
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
     readonly property real _iconSize: Math.round(buttonSize * 0.58)
+    readonly property real _pillSpacing: Math.round(buttonSize * 0.22)
+    // Total width of the centered icon(+label) group. Explicit x
+    // positioning (no Row/positioner): a hidden label must take zero
+    // space, otherwise the bare icon sits off-center in circle mode.
+    readonly property real _rowW: _iconSize
+        + (showLabel ? _pillSpacing + pillLabel.implicitWidth : 0)
     // Icon and label are always white (the original pill look); only the
     // background changes: sampled accent when active, translucent
     // cardBackground hue otherwise (white-ish in dark modes).
@@ -48,15 +54,16 @@ Item {
         }
     }
 
-    Row {
+    Item {
         id: pillRow
-        anchors.centerIn: parent
-        spacing: Math.round(btn.buttonSize * 0.22)
+        anchors.fill: parent
 
         Item {
+            id: pillIcon
             width: btn._iconSize
             height: btn._iconSize
             anchors.verticalCenter: parent.verticalCenter
+            x: Math.round((parent.width - btn._rowW) / 2)
 
             layer.enabled: true
             layer.effect: MultiEffect {
@@ -75,7 +82,9 @@ Item {
         }
 
         Text {
+            id: pillLabel
             visible: btn.showLabel
+            x: pillIcon.x + pillIcon.width + btn._pillSpacing
             anchors.verticalCenter: parent.verticalCenter
             text: i18n("Lyrics")
             color: btn._inkColor
