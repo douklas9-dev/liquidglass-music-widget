@@ -3154,7 +3154,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 1
-            duration: 360
+            duration: 540
             easing.type: Easing.OutBack
             easing.overshoot: 1.1
         }
@@ -3163,7 +3163,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 0
-            duration: 280
+            duration: 440
             easing.type: Easing.InOutCubic
         }
         NumberAnimation {
