@@ -134,6 +134,43 @@ Item {
         return found
     }
 
+    property var _browseItem: null
+
+    function _sourceLabel(cand) {
+        if (!cand)
+            return ""
+        var src = cand.source || ""
+        var label = src === "apple" ? "Apple Music"
+            : src === "fanart.tv" ? "Fanart.tv"
+            : src === "theaudiodb" ? "TheAudioDB" : src
+        if (src === "fanart.tv" && cand.likes > 0)
+            label += " · " + cand.likes
+        return label
+    }
+
+    // Re-measure once the browsed logo is visible again: at click time
+    // the hover-name mode may have hidden/collapsed its row, so an
+    // immediate mapToItem lands on the collapsed-row center instead of
+    // the fitted image.
+    function _captureBrowseRect() {
+        var item = _browseItem
+        if (!item)
+            return
+        var r = _imageRectOf(item)
+        if (r) {
+            _browseX = r.x
+            _browseY = r.y
+            _browseW = r.w
+            _browseH = r.h
+        } else {
+            var c = item.mapToItem(grp, 0, 0)
+            _browseX = c.x
+            _browseY = c.y
+            _browseW = item.width
+            _browseH = item.height
+        }
+    }
+
     function _enterBrowse(key, name, slot) {
         _browseKey = key
         _browseName = name
@@ -155,24 +192,18 @@ Item {
         }
         if (!item)
             item = singleLogo
+        _browseItem = item
         if (item) {
-            var r = grp._imageRectOf(item)
-            if (r) {
-                _browseX = r.x
-                _browseY = r.y
-                _browseW = r.w
-                _browseH = r.h
-            } else {
-                var c = item.mapToItem(grp, 0, 0)
-                _browseX = c.x
-                _browseY = c.y
-                _browseW = item.width
-                _browseH = item.height
-            }
+            var c0 = item.mapToItem(grp, 0, 0)
+            _browseX = c0.x
+            _browseY = c0.y
+            _browseW = item.width
+            _browseH = item.height
         }
         _browsing = true
         logoClicked(key, name, slot)
         _resolveBrowseIdx()
+        Qt.callLater(function() { grp._captureBrowseRect() })
     }
 
     function _exitBrowse() {
@@ -554,6 +585,23 @@ Item {
             var seg = grp._segmentAtX(mouse.x)
             grp._enterBrowse(seg.key, seg.name, seg.slot)
         }
+    }
+
+    Text {
+        z: 15
+        visible: grp._browsing && grp._browseIdx >= 0
+        x: grp._browseX + grp._browseW / 2 - width / 2
+        y: grp._browseY + grp._browseH + 2
+        width: Math.max(grp._browseW, 80)
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        text: grp._sourceLabel(grp.chooserCandidates && grp.chooserCandidates[grp._browseIdx]
+            ? grp.chooserCandidates[grp._browseIdx] : null)
+        color: grp.textColor
+        opacity: 0.7
+        font.family: grp.fontFamily
+        font.pixelSize: 8
     }
 
     Item {
