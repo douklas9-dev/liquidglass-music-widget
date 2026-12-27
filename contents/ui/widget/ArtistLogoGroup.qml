@@ -28,6 +28,9 @@ Item {
     property bool frozen: false
     property bool logoEnabled: true
     property color accentColor: foregroundColor
+    // Full widget height (from layouts): lets the chooser pick a
+    // placement that actually fits on screen (above / below / centered).
+    property real viewportHeight: 0
     // Logo chooser state (driven by main.qml candidate gathering).
     property var chooserCandidates: []
     property int chooserChosenIdx: -1
@@ -38,6 +41,8 @@ Item {
     signal logoChosen(string artistKey, int choiceIdx)
 
     property bool _chooserOpen: false
+    property bool _chooserAbove: true
+    property bool _chooserCentered: false
     property string _chooserKey: ""
     property string _chooserName: ""
     property real _chooserAnchorX: 0
@@ -47,6 +52,12 @@ Item {
         _chooserName = name
         _chooserSlot = slot
         _chooserAnchorX = anchorX
+        var sceneY = grp.mapToItem(null, 0, 0).y
+        var estH = 196
+        var aboveSpace = sceneY
+        var belowSpace = viewportHeight > 0 ? (viewportHeight - sceneY - grp.height) : 9999
+        _chooserAbove = aboveSpace >= estH
+        _chooserCentered = !_chooserAbove && belowSpace < estH
         _chooserOpen = true
         logoClicked(key, name, slot)
     }
@@ -360,14 +371,16 @@ Item {
         visible: grp._chooserOpen
         opacity: visible ? 1 : 0
         scale: visible ? 1.0 : 0.96
-        transformOrigin: Item.Bottom
+        transformOrigin: grp._chooserAbove ? Item.Bottom
+            : (grp._chooserCentered ? Item.Center : Item.Top)
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         width: Math.min(300, grp.width)
-        height: (grp.chooserLoading || !grp.chooserCandidates || grp.chooserCandidates.length === 0) ? 92 : 236
+        height: (grp.chooserLoading || !grp.chooserCandidates || grp.chooserCandidates.length === 0) ? 92 : 176
         x: Math.max(4, Math.min(grp.width - width - 4, grp._chooserAnchorX - width / 2))
-        y: -height - 10
+        y: grp._chooserCentered ? (grp.height - height) / 2
+            : (grp._chooserAbove ? -height - 10 : grp.height + 10)
 
         Rectangle {
             anchors.fill: parent
@@ -455,7 +468,7 @@ Item {
                             required property var modelData
                             required property int index
                             width: 84
-                            height: 62
+                            height: 56
 
                             Rectangle {
                                 anchors.fill: parent

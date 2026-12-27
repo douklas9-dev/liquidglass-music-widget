@@ -2977,18 +2977,6 @@ Item {
     // the lyrics instead of closing/reopening (blinking).
     property int _voiceBridgeMs: 1200
 
-    property var _voiceStateLast: null
-
-    function _voiceStateCached(res) {
-        var last = lv._voiceStateLast
-        if (last && last.leftIdx === res.leftIdx && last.rightIdx === res.rightIdx
-                && last.leftSounding === res.leftSounding
-                && last.rightSounding === res.rightSounding)
-            return last
-        lv._voiceStateLast = res
-        return res
-    }
-
     function _voiceSideMatches(kind, side) {
         return kind === "both" || kind === side
     }
@@ -3081,7 +3069,7 @@ Item {
                     if (endMs <= 0 && lv.songDurationMs > 0)
                         endMs = lv.songDurationMs
                     if (endMs > 0 && t >= endMs)
-                        return lv._voiceStateCached(res)
+                        return res
                 }
                 var ck = lv._lineVoiceKind(curLn)
                 if (ck === "both") {
@@ -3101,7 +3089,7 @@ Item {
             lv._voiceBridgeSide(res, "left", t, curIdx)
             lv._voiceBridgeSide(res, "right", t, curIdx)
         }
-        return lv._voiceStateCached(res)
+        return res
     }
 
     readonly property int _voiceLeftIdx: _voiceActiveState.leftIdx

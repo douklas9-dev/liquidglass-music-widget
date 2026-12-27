@@ -234,6 +234,7 @@ id: albumArtItem
                     logoEnabled: layout.artistLogoEnabled
                     logos: layout.artistLogos
                     artistThumbUrl: layout.artistThumbUrl
+                    viewportHeight: layout.height
                     chooserCandidates: layout.logoChooserCandidates
                     chooserChosenIdx: layout.logoChooserChosenIdx
                     chooserLoading: layout.logoChooserLoading
