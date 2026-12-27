@@ -3809,24 +3809,6 @@ PlasmoidItem {
             onDone(status === "ok")
         }
 
-        function queryAppleEditorial(fallbackMbid) {
-            root._logoLastNetMs = Date.now()
-            root._appleSearchArtistId(name, function(appleId) {
-                if (reqId !== root._logoReqId) return
-                if (!appleId) {
-                    finish("", "", fallbackMbid, "miss", null)
-                    return
-                }
-                root._appleEditorialLogoUrl(appleId, name, function(url) {
-                    if (reqId !== root._logoReqId) return
-                    if (url)
-                        finish(url, "apple", fallbackMbid, "ok", null)
-                    else
-                        finish("", "", fallbackMbid, "miss", null)
-                }, false)
-            })
-        }
-
         function queryTheAudioDb(allowFanartFollowup) {
             var tUrl = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(name)
             root._logoLastNetMs = Date.now()
@@ -3846,7 +3828,7 @@ PlasmoidItem {
                     }
                 }
                 if (!matched) {
-                    queryAppleEditorial(cachedMbid)
+                    finish("", "", cachedMbid, "miss", null)
                     return
                 }
                 var tadbLogo = root._validLogoUrl(matched.strArtistLogo) ? ("" + matched.strArtistLogo).trim() : ""
@@ -3856,7 +3838,7 @@ PlasmoidItem {
                 } else if (tadbLogo) {
                     finish(tadbLogo, "theaudiodb", mbid, "ok", null)
                 } else {
-                    queryAppleEditorial(mbid)
+                    finish("", "", mbid, "miss", null)
                 }
             })
         }
@@ -3909,15 +3891,51 @@ PlasmoidItem {
             }, "LiquidGlassMusicWidget/1.0 (https://github.com/jaxparrow07/macos-widgets)")
         }
 
-        // Priority #1: Fanart.tv whenever user supplied an API key.
-        if (root._artistLogoFanartKey !== "") {
-            if (cachedMbid !== "")
-                queryFanart(cachedMbid, cachedUrl, cachedSrc, cachedUrl === "")
-            else
-                queryMusicBrainzThenFanart()
+        function proceedExisting() {
+            // Fanart.tv whenever user supplied an API key.
+            if (root._artistLogoFanartKey !== "") {
+                if (cachedMbid !== "")
+                    queryFanart(cachedMbid, cachedUrl, cachedSrc, cachedUrl === "")
+                else
+                    queryMusicBrainzThenFanart()
+            } else {
+                // No Fanart.tv key -> zero-config TheAudioDB fallback.
+                queryTheAudioDb(false)
+            }
+        }
+
+        // Priority #0: Apple editorial artwork logo (the current official
+        // artist wordmark). Negative results are remembered per artist in
+        // metaCache so the search/token cost is only paid once per miss
+        // TTL; any failure falls through to the existing chain untouched.
+        var appleMissKey = "appleMiss:" + key
+        var appleMissRow = root._metaCacheGet(appleMissKey)
+        var appleMissAt = appleMissRow ? (Number(appleMissRow.fetchedMs) || 0) : 0
+        var appleFreshMiss = appleMissAt > 0
+            && (Date.now() - appleMissAt) < root._logoMissTtlMs
+        if (cachedSrc === "apple" && cachedUrl) {
+            finish(cachedUrl, "apple", cachedMbid, "ok", cached ? cached.bbox : null)
+        } else if (!appleFreshMiss) {
+            root._logoLastNetMs = Date.now()
+            root._appleSearchArtistId(name, function(appleId) {
+                if (reqId !== root._logoReqId) return
+                if (!appleId) {
+                    root._metaCacheSet(appleMissKey, "1")
+                    proceedExisting()
+                    return
+                }
+                root._appleEditorialLogoUrl(appleId, name, function(url) {
+                    if (reqId !== root._logoReqId) return
+                    if (url) {
+                        finish(url, "apple", cachedMbid, "ok", null)
+                    } else {
+                        root._metaCacheSet(appleMissKey, "1")
+                        proceedExisting()
+                    }
+                }, false)
+            })
         } else {
-            // No Fanart.tv key -> zero-config TheAudioDB fallback.
-            queryTheAudioDb(false)
+            proceedExisting()
         }
     }
 
