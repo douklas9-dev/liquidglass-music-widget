@@ -3797,17 +3797,47 @@ Item {
             width: interludeCountdownLabel.implicitWidth + 14
             height: Math.max(18, Math.round(lv.baseFontSize * 0.85))
             radius: height / 2
+            // Same neutral white look as the follow button: translucent
+            // card fill, pale foreground-tint ring, top sheen + bottom
+            // shade, white text. Never tinted by the cover.
             color: Qt.rgba(lv.colors.cardBackground.r, lv.colors.cardBackground.g,
-                           lv.colors.cardBackground.b, 0.24)
+                           lv.colors.cardBackground.b, 0.42)
+            border.width: lv.ringEnabled
+                ? Math.max(1.5, Math.min(2.5, Math.round(height * 0.075))) : 0
+            border.color: Qt.rgba(lv.colors.foreground.r + (1 - lv.colors.foreground.r) * 0.65,
+                                  lv.colors.foreground.g + (1 - lv.colors.foreground.g) * 0.65,
+                                  lv.colors.foreground.b + (1 - lv.colors.foreground.b) * 0.65, 0.45)
             opacity: (dotsMouse.containsMouse && lv._gapRemainSec > 0) ? lv._dotsEdgeFade : 0
             visible: opacity > 0.01
             Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: parent.border.width
+                radius: height / 2
+                visible: parent.border.width > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+                    GradientStop { position: 0.22; color: Qt.rgba(1, 1, 1, 0.10) }
+                    GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0) }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: parent.border.width
+                radius: height / 2
+                visible: parent.border.width > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.62; color: Qt.rgba(0, 0, 0, 0) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.14) }
+                }
+            }
 
             Text {
                 id: interludeCountdownLabel
                 anchors.centerIn: parent
                 text: i18nc("seconds remaining in interlude", "-%1 s", lv._gapRemainSec)
-                color: lv.colors.lyricsForeground
+                color: lv.colors.onSampledAccent
                 font.family: lv.fontFamily
                 font.pixelSize: Math.max(9, Math.round(lv.baseFontSize * 0.52))
                 font.weight: Font.Medium
