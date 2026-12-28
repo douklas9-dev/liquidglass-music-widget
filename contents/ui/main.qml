@@ -4761,6 +4761,7 @@ PlasmoidItem {
                 lyricsEndCardDetails: plasmoid.configuration.lyricsEndCardDetails !== undefined
                     ? plasmoid.configuration.lyricsEndCardDetails : 1
                 lyricsScrub: plasmoid.configuration.lyricsScrub
+                lyricsProgressBar: plasmoid.configuration.lyricsProgressBar !== false
                 lyricsSectionTicks: plasmoid.configuration.lyricsSectionTicks
                 lyricsTrackFade: plasmoid.configuration.lyricsTrackFade
                 album: root.album
@@ -4820,6 +4821,7 @@ PlasmoidItem {
                 lyricsEndCardDetails: plasmoid.configuration.lyricsEndCardDetails !== undefined
                     ? plasmoid.configuration.lyricsEndCardDetails : 1
                 lyricsScrub: plasmoid.configuration.lyricsScrub
+                lyricsProgressBar: plasmoid.configuration.lyricsProgressBar !== false
                 lyricsSectionTicks: plasmoid.configuration.lyricsSectionTicks
                 lyricsTrackFade: plasmoid.configuration.lyricsTrackFade
                 album: root.album
@@ -4910,6 +4912,7 @@ PlasmoidItem {
                 lyricsEndCardDetails: plasmoid.configuration.lyricsEndCardDetails !== undefined
                     ? plasmoid.configuration.lyricsEndCardDetails : 1
                 lyricsScrub: plasmoid.configuration.lyricsScrub
+                lyricsProgressBar: plasmoid.configuration.lyricsProgressBar !== false
                 lyricsSectionTicks: plasmoid.configuration.lyricsSectionTicks
                 lyricsTrackFade: plasmoid.configuration.lyricsTrackFade
                 album: root.album

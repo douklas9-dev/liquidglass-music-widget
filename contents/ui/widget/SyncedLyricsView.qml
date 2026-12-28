@@ -56,6 +56,7 @@ Item {
     property bool interludeDotsEnabled: true
     property bool endCardEnabled: true
     property bool scrubEnabled: true
+    property bool showProgressBar: true
     property bool sectionTicksEnabled: true
     property bool wordEmphasisEnabled: true
     property bool dynamicVoiceAccentEnabled: true
@@ -2851,7 +2852,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.max(16, _hairH)
-        visible: lv.lyricsState === 2
+        visible: lv.lyricsState === 2 && lv.showProgressBar
         z: 6
 
         readonly property real _hairH: Math.round(Math.max(2, Math.min(4, lv.baseFontSize * 0.12)))

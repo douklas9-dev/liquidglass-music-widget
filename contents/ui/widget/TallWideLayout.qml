@@ -78,6 +78,7 @@ Item {
     property bool lyricsEndCardAlways: false
     property int lyricsEndCardDetails: 1
     property bool lyricsScrub: true
+    property bool lyricsProgressBar: true
     property bool lyricsSectionTicks: true
     property bool lyricsTrackFade: true
 
@@ -364,6 +365,7 @@ id: albumArtItem
             ringAccentColor: layout.lyricsAccentColor
             hasSampledAccent: layout.lyricsHasSampledColor
                 scrubEnabled: layout.lyricsScrub
+                showProgressBar: layout.lyricsProgressBar
                 sectionTicksEnabled: layout.lyricsSectionTicks
                 wordEmphasisEnabled: layout.lyricsWordEmphasis
                 dynamicVoiceAccentEnabled: layout.lyricsDynamicVoiceAccent

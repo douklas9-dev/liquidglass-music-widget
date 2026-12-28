@@ -33,6 +33,7 @@ Kirigami.ScrollablePage {
         lyricsInterludeSecs: 3,
         lyricsLineAdvanceMs: 100,
         lyricsScrollMs: 400,
+        lyricsProgressBar: true,
         lyricsSectionTicks: false,
         lyricsSoftEdge: false,
         lyricsVoiceBarsSolo: true,

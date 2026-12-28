@@ -64,6 +64,7 @@ KCMUtils.SimpleKCM {
     property alias cfg_lyricsEndCardDetails: endCardDetailsCombo.currentIndex
     property alias cfg_lyricsEndCardAlways: endCardAlwaysCheck.checked
     property alias cfg_lyricsScrub: scrubCheck.checked
+    property alias cfg_lyricsProgressBar: lyricsProgressBarCheck.checked
     property alias cfg_lyricsSectionTicks: sectionTicksCheck.checked
     property alias cfg_lyricsTrackFade: trackFadeCheck.checked
     property alias cfg_lyricsApiPreferred: lyricsApiPreferredCombo.currentIndex
@@ -920,6 +921,11 @@ KCMUtils.SimpleKCM {
                 id: lyricsButtonRingCheck
                 Kirigami.FormData.label: i18n("Cover-color ring:")
                 text: i18n("Ring around the lyrics button in the sampled cover color")
+            }
+
+            QQC2.CheckBox {
+                id: lyricsProgressBarCheck
+                text: i18n("Show progress bar in lyrics mode")
             }
         }
 
