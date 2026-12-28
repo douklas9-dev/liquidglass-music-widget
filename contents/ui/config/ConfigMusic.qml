@@ -1,4 +1,5 @@
-// Music settings: one sidebar entry with Players / Lyrics / APIs tabs.
+// Music settings: one sidebar entry with Players / Lyrics / APIs /
+// Animation & interface tabs.
 // All tabs stay instantiated (only `visible` toggles), so a single Apply
 // saves every cfg_* value. SliderField.qml is symlinked from 1-common/config.
 
@@ -21,10 +22,9 @@ KCMUtils.SimpleKCM {
     property alias cfg_autoHideEnabled: autoHideCheck.checked
     property alias cfg_autoHideTimeout: autoHideField.value
     property alias cfg_artRefreshEnabled: artRefreshCheck.checked
-    property alias cfg_artworkMetaPeek: artworkMetaPeekCheck.checked
     property alias cfg_artistLogoEnabled: artistLogoCheck.checked
     property alias cfg_artistLogoFanartKey: artistLogoFanartKeyField.text
-    property alias cfg_artistThumbLastfmKey: artistThumbLastfmKeyField.text
+    property alias cfg_artistLogoPriority: artistLogoPriorityCombo.currentIndex
     property alias cfg_titleOverflowMode: titleOverflowCombo.currentIndex
     property alias cfg_titleScrollSpeed: titleScrollSpeedField.value
     property alias cfg_liveStreamBadge: liveStreamBadgeCheck.checked
@@ -33,6 +33,9 @@ KCMUtils.SimpleKCM {
     property alias cfg_lyricsVoiceBars: voiceBarsCheck.checked
     property alias cfg_lyricsVoiceBarsSolo: voiceBarsSoloCheck.checked
     property alias cfg_lyricsVoiceDrawOn: voiceDrawOnCheck.checked
+    property alias cfg_lyricsVoiceBridgeMs: voiceBridgeField.value
+    property alias cfg_lyricsVoiceBarWidth10: voiceBarWidthField.value
+    property alias cfg_lyricsButtonRing: lyricsButtonRingCheck.checked
     property alias cfg_lyricsSectionCue: sectionCueCheck.checked
     property alias cfg_lyricsWordEmphasis: wordEmphasisCheck.checked
 
@@ -227,6 +230,7 @@ KCMUtils.SimpleKCM {
         QQC2.TabButton { text: i18n("Players") }
         QQC2.TabButton { text: i18n("Lyrics") }
         QQC2.TabButton { text: i18n("APIs") }
+        QQC2.TabButton { text: i18n("Animation & interface") }
     }
 
     ColumnLayout {
@@ -237,7 +241,7 @@ KCMUtils.SimpleKCM {
             id: playersForm
             Layout.fillWidth: true
             visible: tabBar.currentIndex === 0
-            twinFormLayouts: [lyricsForm, apisForm]
+            twinFormLayouts: [lyricsForm, apisForm, animForm]
 
             QQC2.RadioButton {
                 id: showCheckedRadio
@@ -319,19 +323,14 @@ KCMUtils.SimpleKCM {
             QQC2.CheckBox {
                 id: artRefreshCheck
                 Kirigami.FormData.label: i18n("Cover refresh:")
-                text: i18n("Briefly pause and resume on track change")
+                text: i18n("Refresh the cover shortly after a track change")
             }
 
             QQC2.Label {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 wrapMode: Text.WordWrap
                 opacity: 0.75
-                text: i18n("Helps players that don't update the cover on their own. Causes a short playback hiccup.")
-            }
-
-            QQC2.CheckBox {
-                id: artworkMetaPeekCheck
-                text: i18n("Show track metadata when hovering the cover")
+                text: i18n("Waits briefly after the track changes, then re-reads the cover. Playback is never paused or resumed.")
             }
 
             Kirigami.Separator {
@@ -378,7 +377,7 @@ KCMUtils.SimpleKCM {
             id: lyricsForm
             Layout.fillWidth: true
             visible: tabBar.currentIndex === 1
-            twinFormLayouts: [playersForm, apisForm]
+            twinFormLayouts: [playersForm, apisForm, animForm]
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
@@ -389,11 +388,6 @@ KCMUtils.SimpleKCM {
                 id: showTrackTitleCheck
                 Kirigami.FormData.label: i18n("Track title:")
                 text: i18n("Show the track title above the lyrics")
-            }
-
-            QQC2.CheckBox {
-                id: lyricsButtonShowLabelCheck
-                text: i18n("Show the text label on the lyrics button")
             }
 
             QQC2.CheckBox {
@@ -450,38 +444,6 @@ KCMUtils.SimpleKCM {
             QQC2.CheckBox {
                 id: wordEmphasisCheck
                 text: i18n("Word lift & sustained-word emphasis")
-            }
-
-            QQC2.CheckBox {
-                id: dynamicVoiceAccentCheck
-                text: i18n("Dynamic dual-voice accent color")
-            }
-
-            QQC2.CheckBox {
-                id: sectionCueCheck
-                text: i18n("Subtle entrance animation on new sections")
-            }
-
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Voice indicators")
-            }
-
-            QQC2.CheckBox {
-                id: voiceBarsCheck
-                text: i18n("Show voice agent bars beside the lyrics")
-            }
-
-            QQC2.CheckBox {
-                id: voiceBarsSoloCheck
-                text: i18n("Also show a voice bar for a single vocalist")
-                enabled: voiceBarsCheck.checked
-            }
-
-            QQC2.CheckBox {
-                id: voiceDrawOnCheck
-                text: i18n("Draw voice bars on directionally from the top")
-                enabled: voiceBarsCheck.checked
             }
 
             SliderField {
@@ -687,7 +649,7 @@ KCMUtils.SimpleKCM {
             id: apisForm
             Layout.fillWidth: true
             visible: tabBar.currentIndex === 2
-            twinFormLayouts: [playersForm, lyricsForm]
+            twinFormLayouts: [playersForm, lyricsForm, animForm]
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
@@ -788,17 +750,23 @@ KCMUtils.SimpleKCM {
                 text: i18n("Replace artist name with official logo when available")
             }
 
+            QQC2.ComboBox {
+                id: artistLogoPriorityCombo
+                Kirigami.FormData.label: i18n("Artist logo source:")
+                model: [i18n("Fanart.tv first"), i18n("Apple Music first")]
+            }
+
             QQC2.Label {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 wrapMode: Text.WordWrap
                 opacity: 0.75
-                text: i18n("Uses Fanart.tv HD ClearLogos first when an API key is configured, falling back to TheAudioDB (no key needed). Supports multiple collaborating artists and caches locally.")
+                text: i18n("Tries the selected source first — Fanart.tv HD ClearLogos (when an API key is configured) or Apple Music artwork — with TheAudioDB as the last fallback (no key needed). Supports multiple collaborating artists and caches locally.")
             }
 
             QQC2.TextField {
                 id: artistLogoFanartKeyField
                 Kirigami.FormData.label: i18n("Fanart.tv API key:")
-                placeholderText: i18n("Optional (uses TheAudioDB without a key)")
+                placeholderText: i18n("Optional (uses Apple Music / TheAudioDB without a key)")
                 echoMode: TextInput.Password
             }
 
@@ -806,21 +774,7 @@ KCMUtils.SimpleKCM {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 wrapMode: Text.WordWrap
                 opacity: 0.75
-                text: i18n("When provided, Fanart.tv HD ClearLogos are queried first (via MusicBrainz ID) with TheAudioDB as fallback.")
-            }
-
-            QQC2.TextField {
-                id: artistThumbLastfmKeyField
-                Kirigami.FormData.label: i18n("Last.fm API key:")
-                placeholderText: i18n("Optional (artist photo next to the logo)")
-                echoMode: TextInput.Password
-            }
-
-            QQC2.Label {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
-                wrapMode: Text.WordWrap
-                opacity: 0.75
-                text: i18n("When provided, the artist photo from Last.fm is shown next to the artist logo (or by itself when no logo is available).")
+                text: i18n("When provided, Fanart.tv HD ClearLogos are queried (via MusicBrainz ID) in the priority order selected above, with TheAudioDB as fallback.")
             }
 
             QQC2.Button {
@@ -867,11 +821,98 @@ KCMUtils.SimpleKCM {
             }
         }
 
+        // ── Animation & interface ─────────────────────────────────────────
+        Kirigami.FormLayout {
+            id: animForm
+            Layout.fillWidth: true
+            visible: tabBar.currentIndex === 3
+            twinFormLayouts: [playersForm, lyricsForm, apisForm]
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+                Kirigami.FormData.label: i18n("Voice bars")
+            }
+
+            QQC2.CheckBox {
+                id: voiceBarsCheck
+                text: i18n("Show voice agent bars beside the lyrics")
+            }
+
+            QQC2.CheckBox {
+                id: voiceBarsSoloCheck
+                text: i18n("Also show a voice bar for a single vocalist")
+                enabled: voiceBarsCheck.checked
+            }
+
+            QQC2.CheckBox {
+                id: voiceDrawOnCheck
+                text: i18n("Alternative animation: draw both voice bars from the top down")
+                enabled: voiceBarsCheck.checked
+            }
+
+            QQC2.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: i18n("When off, the main bar draws from the top down and the secondary bar grows from the center.")
+            }
+
+            QQC2.CheckBox {
+                id: dynamicVoiceAccentCheck
+                text: i18n("Dynamic dual-voice accent color")
+            }
+
+            QQC2.CheckBox {
+                id: sectionCueCheck
+                text: i18n("Subtle entrance animation on new sections")
+            }
+
+            SliderField {
+                id: voiceBridgeField
+                Kirigami.FormData.label: i18n("Bridge between bars:")
+                enabled: voiceBarsCheck.checked
+                from: 200; to: 3000; stepSize: 100
+                format: (v) => i18nc("milliseconds", "%1 ms", v)
+            }
+
+            QQC2.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: i18n("Keeps a bar up across a short pause between lines of the same voice.")
+            }
+
+            SliderField {
+                id: voiceBarWidthField
+                Kirigami.FormData.label: i18n("Bar thickness:")
+                enabled: voiceBarsCheck.checked
+                from: 15; to: 60; stepSize: 1
+                format: (v) => i18nc("pixels", "%1 px", (v / 10).toFixed(1))
+            }
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+                Kirigami.FormData.label: i18n("Lyrics button")
+            }
+
+            QQC2.CheckBox {
+                id: lyricsButtonShowLabelCheck
+                text: i18n("Show the text label on the lyrics button")
+            }
+
+            QQC2.CheckBox {
+                id: lyricsButtonRingCheck
+                Kirigami.FormData.label: i18n("Cover-color ring:")
+                text: i18n("Ring around the lyrics button in the sampled cover color")
+            }
+        }
+
         // Data-use note (keep in sync with _fetchLyrics()/order/logo lookups
         // in main.qml): lyrics are fetched on track change only after the
         // lyrics view has been opened once (_lyricsWanted) — even if it is
-        // closed again. Artist logos also query Fanart.tv, TheAudioDB and
-        // MusicBrainz when enabled.
+        // closed again. Artist logos also query MusicBrainz, fanart.tv,
+        // Apple Music (iTunes) and TheAudioDB when enabled, and the artist
+        // photo is looked up on Deezer. Last.fm is no longer used.
         QQC2.Label {
             visible: tabBar.currentIndex === 1
             // Full form width, starting at the "Source" divider's left edge,
@@ -882,7 +923,7 @@ KCMUtils.SimpleKCM {
             opacity: 0.7
             textFormat: Text.StyledText
             linkColor: Kirigami.Theme.linkColor
-            text: i18n("Lyrics are fetched from the providers enabled in the APIs tab (lrc.red, Better Lyrics, Lastwave and LRCLIB by default). The first time you open the lyrics view, and then on every track change — even if the lyrics view is closed again — the track title, artist, album and length are sent to those services. As with any web request, they also see your IP address.<br><br>LRCLIB is a free, nonprofit database of user-contributed lyrics; its <a href=\"%1\">API Terms of Use</a> apply. Artist logos are looked up from Fanart.tv, TheAudioDB and MusicBrainz when artist logos are enabled.<br><br>Lyrics may be protected by copyright and are shown for personal use only.",
+            text: i18n("Lyrics are fetched from the providers enabled in the APIs tab (lrc.red, Better Lyrics, Lastwave and LRCLIB by default). The first time you open the lyrics view, and then on every track change — even if the lyrics view is closed again — the track title, artist, album and length are sent to those services. As with any web request, they also see your IP address.<br><br>When artist logos are enabled, the artist name is sent to MusicBrainz, fanart.tv, Apple Music (iTunes) and TheAudioDB to find the official logo, and to Deezer to find the artist photo. Last.fm is no longer used.<br><br>LRCLIB is a free, nonprofit database of user-contributed lyrics; its <a href=\"%1\">API Terms of Use</a> apply. Lyrics may be protected by copyright and are shown for personal use only.",
                        "https://lrclib.net/developers/terms")
             onLinkActivated: (link) => Qt.openUrlExternally(link)
 

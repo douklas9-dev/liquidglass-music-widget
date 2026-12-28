@@ -62,9 +62,27 @@ Item {
     property bool sectionCueEnabled: true
     property bool voiceBarsEnabled: true
     property bool voiceBarsSolo: false
-    // false = symmetric center-out growth (default); true = directional
-    // draw-on from the top edge of the line slot.
+    // false = left bar always draws top-down, right bar grows center-out;
+    // true = both bars draw top-down (the "alternative animation").
     property bool voiceDrawOn: false
+    // Short same-voice breath bridge in ms (see _voiceBridgeSide).
+    property int voiceBridgeMs: 1200
+    // Voice bar thickness in px (host passes config /10; 3.0 = legacy).
+    property real voiceBarWidth: 3.0
+    // Cover ring (sampled-accent pale tint + sheen) on the scrub bubble
+    // and the follow button; the host passes the lyricsButtonRing toggle.
+    property bool ringEnabled: true
+    // Dark-clamped sampled accent (same source as the lyrics button's
+    // active fill) + validity flag, for the follow button's active look.
+    property color ringAccentColor: Qt.rgba(0, 0, 0, 0)
+    property bool hasSampledAccent: false
+    // Voice-bar motion harmony with the line scroll (scrollDurationMs):
+    // open = scrollMs+280, close = scrollMs+180, far-reanchor out =
+    // scrollMs, far-reanchor in = scrollMs+220.
+    readonly property int _voiceOpenDur: scrollDurationMs + 280 // = scrollMs+280; 540 ms con el scroll de 260
+    readonly property int _voiceCloseDur: scrollDurationMs + 180 // = scrollMs+180; 440 ms con el scroll de 260
+    readonly property int _voiceReanchorOutDur: scrollDurationMs // = scrollMs; 260 ms con el scroll de 260
+    readonly property int _voiceReanchorInDur: scrollDurationMs + 220 // = scrollMs+220; 480 ms con el scroll de 260
     property bool endCardAlways: false
     property int endCardDetails: 1
     // Hairline accent chain head: layout.accentColor — the SAME
@@ -656,8 +674,11 @@ Item {
     readonly property real _overlayInterludeEnv: {
         if (!_dotsOverlayActive)
             return 0
+        // Linear exit (not cubed): the blur must cover the lyrics for
+        // as long as the dots themselves are on screen, not die out
+        // while the dots are still imploding.
         var invE = 1 - _gapExitProg
-        return Math.max(0, Math.min(1, _gapMatEff * invE * invE * invE))
+        return Math.max(0, Math.min(1, _gapMatEff * invE))
     }
     readonly property real _emptyInterludeEnv: {
         if (!interludeDotsEnabled
@@ -699,6 +720,11 @@ Item {
         }
         return colors.lyricsForeground
     }
+
+    // True when _hairAccent comes from a real sampled/meta color (not the
+    // lyricsForeground fallback): only then may the cover ring tint show.
+    readonly property bool _ringAccentReady: (accentColor && accentColor.a > 0)
+        || /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.test(metaColor || "")
 
     // Harmonic companion ink accent for the secondary vocal agent (#5):
     // shifts the primary accent hue ~+40 deg with readable saturation and
@@ -762,6 +788,8 @@ Item {
 
     function _suspendFollow() {
         _scrollAnim.stop()
+        _updateArrowUp()
+        _autoResumeTimer.restart()
         _followSuspended = true
         _manualHold = true
         _resumeEligible = false
@@ -892,6 +920,7 @@ Item {
         _pendingIndexChange = false
         _isUserScrolling = false
         _resumeEligibilityTimer.stop()
+        _autoResumeTimer.stop()
         if (_currentIndex >= 0)
             _driveScroll(false)
     }
@@ -901,26 +930,50 @@ Item {
     // blur normalization) admits a real value.
     readonly property real _visibleCount: Math.max(4, height / (baseFontSize * 2.5))
 
-    // Resume-chip arrow direction (O(1), no per-frame cost): true when the
-    // centre of the current line sits above the centre of the visible
-    // viewport, so following resumes upward. Re-evaluated only when
-    // contentY / _currentIndex / size change — never from _wordPosMs.
-    // itemAtIndex exists in Qt 6.12 (QtQuick qmltypes, revision 525);
-    // when the delegate is not created (far outside the cache) fall back
-    // to indexAt at the viewport centre compared with _currentIndex.
-    // Guards (no current line / nothing at centre) yield false (↓).
-    readonly property bool _arrowUp: {
-        if (_currentIndex < 0) return false
-        let centreContentY = lyricsList.contentY + lyricsList.height / 2
-        let item = lyricsList.itemAtIndex(_currentIndex)
-        if (item)
-            return (item.y + item.height / 2) < centreContentY
-        let centreIndex = lyricsList.indexAt(lyricsList.width / 2, centreContentY)
-        if (centreIndex < 0) return false
-        return centreIndex > _currentIndex
+    // Follow-arrow direction state (hysteresis): true when the centre
+    // of the current line sits clearly above the centre of the visible
+    // viewport (resume goes ↑), false when clearly below (↓). Inside a
+    // dead zone around the centre the previous direction is kept, so
+    // small scrolls near the middle don't flip the button back and
+    // forth mid-gesture. When the current delegate isn't created
+    // (outside the cache), fall back to comparing _currentIndex with
+    // the first/last visible indexes at the viewport edges — never a
+    // blind ↓ just because the centre point hits no delegate.
+    property bool _arrowUp: false
+    function _updateArrowUp() {
+        if (_currentIndex < 0 || lyricsList.height <= 0) return
+        var centreY = lyricsList.contentY + lyricsList.height / 2
+        var item = lyricsList.itemAtIndex(_currentIndex)
+        if (item) {
+            var lc = item.y + item.height / 2
+            var margin = lyricsList.height * 0.12
+            if (lc < centreY - margin)
+                _arrowUp = true
+            else if (lc > centreY + margin)
+                _arrowUp = false
+            return
+        }
+        var firstIdx = lyricsList.indexAt(lyricsList.width / 2,
+                                          lyricsList.contentY + 1)
+        var lastIdx = lyricsList.indexAt(lyricsList.width / 2,
+                                         lyricsList.contentY + lyricsList.height - 1)
+        if (firstIdx >= 0 && _currentIndex < firstIdx)
+            _arrowUp = true
+        else if (lastIdx >= 0 && _currentIndex > lastIdx)
+            _arrowUp = false
+    }
+    Connections {
+        target: lyricsList
+        function onContentYChanged() {
+            lv._updateArrowUp()
+            if (lv._followSuspended)
+                _autoResumeTimer.restart()
+        }
+        function onHeightChanged() { lv._updateArrowUp() }
     }
 
     on_CurrentIndexChanged: {
+        _updateArrowUp()
         _updateDotsCenterY()
         if (_currentIndex === _previousIndex) return
         var step = (_previousIndex >= 0 && Math.abs(_currentIndex - _previousIndex) === 1)
@@ -988,6 +1041,21 @@ Item {
             lv._manualHold = false
             lv._resumeEligible = true
             // _isUserScrolling is owned by movement handlers, not here.
+        }
+    }
+
+    // Auto-resume: 3.5 s without any scroll movement while follow is
+    // suspended re-engages following on its own (restarted on every
+    // contentY change while suspended). Gated on playback actually
+    // advancing: while paused, the user may be reading calmly and the
+    // view must stay put.
+    Timer {
+        id: _autoResumeTimer
+        interval: 3500
+        repeat: false
+        onTriggered: {
+            if (lv._followSuspended && !lv._isUserScrolling && lv.playing)
+                lv._resumeFollowNow()
         }
     }
 
@@ -1135,8 +1203,14 @@ Item {
             }
         }
         onMovementEnded: {
-            if (lv._isUserScrolling)
+            // The movement handlers own _isUserScrolling: clear it when
+            // the gesture ends (it previously stayed true forever after
+            // the first manual scroll, silently disabling the line-change
+            // re-engagement, distance blur and any resume logic).
+            if (lv._isUserScrolling) {
+                lv._isUserScrolling = false
                 lv._suspendFollow()
+            }
         }
         onFlickStarted: {
             _scrollAnim.stop()
@@ -1144,8 +1218,10 @@ Item {
                 lv._isUserScrolling = true
         }
         onFlickEnded: {
-            if (lv._isUserScrolling)
+            if (lv._isUserScrolling) {
+                lv._isUserScrolling = false
                 lv._suspendFollow()
+            }
         }
 
         delegate: Item {
@@ -1841,13 +1917,15 @@ Item {
             // partially visible lines keep their blur,
             // !userScrolling, !hovered).
             readonly property real _blurFrac: {
-                if (!lv.blurEnabled || !_anyVisible)
+                if (!_anyVisible)
                     return 0
-                // Keep manual scroll and hover clarity for normal distance blur,
-                // while allowing interlude blur to stay active across ALL visible
-                // non-dot lines even when the user scrolls manually.
+                // Distance blur obeys the global blur toggle; the
+                // interlude blur below deliberately does NOT — the dots
+                // are the focal point during gaps regardless of the
+                // resting-blur preference (it still scales with
+                // blurStrength).
                 var frac = 0
-                if (!lv._isUserScrolling && !lv._hovered && index !== 0) {
+                if (lv.blurEnabled && !lv._isUserScrolling && !lv._hovered && index !== 0) {
                     if (_dist >= 2)
                         frac = Math.min(1, (_dist - 1) / (lv._visibleCount + 2))
                     else if (_dist <= -1 && lv.blurPastEnabled && !del._isSounding)
@@ -1856,9 +1934,11 @@ Item {
                         // still sounding (overlapping voice) stays sharp.
                         frac = Math.min(1, (-_dist) / (lv._visibleCount + 2))
                 }
+                // Interlude blur covers EVERY visible lyric line (the
+                // dots are the only sharp element) — including a line
+                // still marked sounding by an overlap window.
                 if (lv._interludeBlurEnv > 0.001
                         && !(del._isInstrumental && del._isActive)
-                        && !del._isSounding
                         && !hoverArea.containsMouse) {
                     var interludeFrac = 0.52 * lv._interludeBlurEnv
                     if (interludeFrac > frac)
@@ -2837,15 +2917,46 @@ Item {
             width: scrubBubbleLabel.implicitWidth + Math.round(lv.baseFontSize * 0.9)
             height: Math.round(Math.max(9, Math.round(lv.baseFontSize * 0.55)) * 1.6)
             radius: height / 2
-            color: Qt.rgba(lv.colors.cardBackground.r, lv.colors.cardBackground.g,
-                           lv.colors.cardBackground.b, lv.colors.cardBackgroundOpacity)
+            // Lyrics-mode active look: sampled-accent fill + pure-color
+            // ring + onSampledAccent text (same family as the lyrics
+            // button while active). Without a sample: translucent card
+            // fill + pale meta-accent ring as before.
+            readonly property bool _sampled: lv.hasSampledAccent && lv.ringAccentColor.a > 0
+            // Translucent accent tint while sampled (never solid).
+            color: _sampled
+                ? Qt.rgba(lv.ringAccentColor.r, lv.ringAccentColor.g,
+                          lv.ringAccentColor.b, 0.38)
+                : Qt.rgba(lv.colors.cardBackground.r, lv.colors.cardBackground.g,
+                          lv.colors.cardBackground.b, lv.colors.cardBackgroundOpacity)
+            border.width: lv.ringEnabled && (_sampled || lv._ringAccentReady)
+                ? Math.max(1.5, Math.min(2.5, Math.round(height * 0.075))) : 0
+            border.color: _sampled
+                ? Qt.rgba(lv.ringAccentColor.r, lv.ringAccentColor.g,
+                          lv.ringAccentColor.b, 0.95)
+                : Qt.rgba(
+                lv._hairAccent.r + (1 - lv._hairAccent.r) * 0.65,
+                lv._hairAccent.g + (1 - lv._hairAccent.g) * 0.65,
+                lv._hairAccent.b + (1 - lv._hairAccent.b) * 0.65, 0.95)
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: parent.border.width
+                radius: height / 2
+                visible: parent.border.width > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+                    GradientStop { position: 0.22; color: Qt.rgba(1, 1, 1, 0.10) }
+                    GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0) }
+                }
+            }
 
             Text {
                 id: scrubBubbleLabel
                 anchors.centerIn: parent
                 text: lv.formatTime((progressStrip._scrubFrac !== null ? progressStrip._scrubFrac : 0)
                     * lv.songDurationMs * 1000)
-                color: lv.colors.lyricsForeground
+                color: scrubBubble._sampled ? lv.colors.onSampledAccent
+                       : lv.colors.lyricsForeground
                 font.pixelSize: Math.max(9, Math.round(lv.baseFontSize * 0.55))
                 font.family: lv.fontFamily
                 font.features: ({ "tnum": true })
@@ -2879,71 +2990,136 @@ Item {
         }
     }
 
-    // ── Resume-following chip ───────────────────────────────────────────
+    // ── Resume-following button ─────────────────────────────────────────
     // Shown only while auto-follow is suspended after a manual scroll.
-    // It lives on the side the current line went: top-centred (just
-    // under the title/pill row, which the host already leaves above
-    // this view) when the line is above the viewport (↑), bottom-
-    // centred otherwise (↓); y animates 180 ms only when _arrowUp
-    // flips during the manual scroll, never per frame.
-    Rectangle {
-        id: resumeChip
+    // A small circle in the right-hand column under the host's lyrics
+    // button, ALWAYS dressed like the lyrics button in NORMAL mode
+    // (translucent card fill, pale near-white ring + sheen, white
+    // glyph — never the accent-tinted active look), carrying just a
+    // minimalist arrow (↑ when the active line sits above the viewport
+    // centre, ↓ otherwise — the existing _arrowUp logic; y animates
+    // 180 ms when it flips). Hover expands it leftward into a pill
+    // labelled "Resume following". Clicking anywhere resumes following.
+    Item {
+        id: followBtn
+        clip: true
         readonly property bool _shown: lv.lyricsState === 2
             && lv.syncedLyrics.length > 0 && lv._followSuspended
+        readonly property bool _expanded: _shown && followMouse.containsMouse
+        readonly property real _d: Math.max(26, Math.round(lv.baseFontSize * 1.55))
+        readonly property real _padX: Math.round(lv.baseFontSize * 0.55)
+        readonly property real _gap: Math.round(lv.baseFontSize * 0.35)
+        readonly property int _txtPx: Math.max(10, Math.round(lv.baseFontSize * 0.8))
+        // Normal-mode look, always: translucent card fill, neutral
+        // pale near-white ring (foreground tint, never the cover
+        // color) and a white glyph — the lyrics button's resting
+        // identity, regardless of playback state.
+        readonly property color _followInk: lv.colors.onSampledAccent
+        readonly property real _labelW: followLabelMetrics.advanceWidth
+        readonly property real _expandedW: Math.min(
+            _padX + _labelW + _gap + _d, Math.max(_d, lv.width * 0.8))
 
-        // Centered, but clamped inside the view in narrow widths
-        // (never bleeding off either edge).
-        x: Math.max(8, Math.min((lv.width - width) / 2,
-            Math.max(8, lv.width - width - 8)))
+        x: lv.width - width - Math.round(lv.baseFontSize * 0.45)
         y: lv._arrowUp ? Math.round(lv.baseFontSize * 0.6)
-            : parent.height - height - Math.round(lv.baseFontSize * 0.6)
+            : lv.height - height - Math.round(lv.baseFontSize * 0.6)
+              - progressStrip.height - 6
         Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        width: resumeChipRow.implicitWidth + Math.round(lv.baseFontSize * 1.2)
-        height: Math.round(lv.baseFontSize * 1.6 * 0.8)
-        radius: height / 2
+        width: _expanded ? _expandedW : _d
+        height: _d
+        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         z: 10
         visible: _shown || opacity > 0.02
         opacity: _shown ? 1 : 0
-        // Soft entry: scales 0.92 → 1 as it appears (visual transform
-        // only, centre origin — layout size/position unchanged);
-        // instant in Light.
-        scale: _shown ? 1.0 : 0.92
+        scale: _shown ? 1.0 : 0.85
         transformOrigin: Item.Center
-        Behavior on scale {
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-        }
-        color: Qt.rgba(lv.colors.cardBackground.r, lv.colors.cardBackground.g,
-                       lv.colors.cardBackground.b, lv.colors.cardBackgroundOpacity)
         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-        Row {
-            id: resumeChipRow
-            anchors.centerIn: parent
-            spacing: Math.round(lv.baseFontSize * 0.3)
+        TextMetrics {
+            id: followLabelMetrics
+            font.family: lv.fontFamily
+            font.pixelSize: followBtn._txtPx
+            font.weight: Font.DemiBold
+            text: i18n("Resume following")
+        }
 
-            Text {
-                id: resumeChipLabel
-                text: i18n("Resume following")
-                color: lv.colors.lyricsForeground
-                font.pixelSize: Math.max(10, Math.round(lv.baseFontSize * 0.8))
-                font.weight: Font.Medium
-                font.family: lv.fontFamily
+        Rectangle {
+            id: followBg
+            anchors.fill: parent
+            radius: height / 2
+            color: Qt.rgba(lv.colors.cardBackground.r, lv.colors.cardBackground.g,
+                           lv.colors.cardBackground.b,
+                           followMouse.pressed ? 0.5
+                           : followMouse.containsMouse ? 0.42 : 0.30)
+            border.width: lv.ringEnabled
+                ? Math.max(1.5, Math.min(2.5, Math.round(height * 0.075))) : 0
+            border.color: Qt.rgba(lv.colors.foreground.r + (1 - lv.colors.foreground.r) * 0.65,
+                                  lv.colors.foreground.g + (1 - lv.colors.foreground.g) * 0.65,
+                                  lv.colors.foreground.b + (1 - lv.colors.foreground.b) * 0.65, 0.45)
+            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: parent.border.width
+                radius: height / 2
+                visible: parent.border.width > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+                    GradientStop { position: 0.22; color: Qt.rgba(1, 1, 1, 0.10) }
+                    GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0) }
+                }
             }
 
-            Text {
-                text: "↓"
-                rotation: lv._arrowUp ? 180 : 0
-                transformOrigin: Item.Center
-                Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                color: lv.colors.lyricsForeground
-                font.pixelSize: Math.max(10, Math.round(lv.baseFontSize * 0.8))
-                font.weight: Font.Medium
-                font.family: lv.fontFamily
+            // Bottom inner shade (slab depth, opposite the top sheen).
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: parent.border.width
+                radius: height / 2
+                visible: parent.border.width > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.62; color: Qt.rgba(0, 0, 0, 0) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.14) }
+                }
             }
+        }
+
+        // Expanded label (fades in on hover; clipped by the root while
+        // the pill grows leftward).
+        Text {
+            anchors.right: followArrow.left
+            anchors.rightMargin: followBtn._gap
+            anchors.verticalCenter: parent.verticalCenter
+            text: i18n("Resume following")
+            textFormat: Text.PlainText
+            maximumLineCount: 1
+            color: followBtn._followInk
+            font.pixelSize: followBtn._txtPx
+            font.weight: Font.DemiBold
+            font.family: lv.fontFamily
+            opacity: followBtn._expanded ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        }
+
+        Text {
+            id: followArrow
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: followBtn._d
+            horizontalAlignment: Text.AlignHCenter
+            text: "↓"
+            rotation: lv._arrowUp ? 180 : 0
+            transformOrigin: Item.Center
+            Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            color: followBtn._followInk
+            font.pixelSize: Math.max(10, Math.round(followBtn._d * 0.52))
+            font.weight: Font.DemiBold
+            font.family: lv.fontFamily
         }
 
         MouseArea {
+            id: followMouse
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: lv._resumeFollowNow()
         }
@@ -2975,8 +3151,6 @@ Item {
     // the previous line of that same voice ended recently and the next one
     // starts soon, keep the bar alive on the previous line so it scrolls with
     // the lyrics instead of closing/reopening (blinking).
-    property int _voiceBridgeMs: 1200
-
     function _voiceSideMatches(kind, side) {
         return kind === "both" || kind === side
     }
@@ -3005,8 +3179,8 @@ Item {
             }
         }
         if (prevIdx >= 0 && nextIdx >= 0
-                && (t - prevEnd) <= lv._voiceBridgeMs
-                && (nextStart - t) <= lv._voiceBridgeMs) {
+                && (t - prevEnd) <= lv.voiceBridgeMs
+                && (nextStart - t) <= lv.voiceBridgeMs) {
             if (side === "left")
                 res.leftIdx = prevIdx
             else
@@ -3082,10 +3256,10 @@ Item {
                 }
             }
         }
-        // Per-side short-gap bridge (see _voiceBridgeMs). Keeps the previous
+        // Per-side short-gap bridge (see voiceBridgeMs). Keeps the previous
         // line's bar anchored while an interjected other-voice line scrolls,
         // instead of closing the lane for a brief breath.
-        if (lv._voiceBridgeMs > 0 && curIdx >= 0) {
+        if (lv.voiceBridgeMs > 0 && curIdx >= 0) {
             lv._voiceBridgeSide(res, "left", t, curIdx)
             lv._voiceBridgeSide(res, "right", t, curIdx)
         }
@@ -3111,7 +3285,7 @@ Item {
     readonly property real _voicePadV: Math.round(lv.baseFontSize * 0.45)
     readonly property real _voicePadH: Math.round(lv.baseFontSize * 0.6)
     readonly property real _voiceLeftX: Math.round(lv._voicePadH * 0.25)
-    readonly property real _voiceRightX: lv.width - Math.round(lv._voicePadH * 0.45) - 3
+    readonly property real _voiceRightX: lv.width - Math.round(lv._voicePadH * 0.45) - lv.voiceBarWidth
     readonly property real _voiceLeftContentY: _voiceLeftItem ? (_voiceLeftItem.y + _voicePadV) : 0
     readonly property real _voiceLeftLiveY: _voiceLeftItem
         ? (_voiceLeftItem.y - lyricsList.contentY + lyricsList.y + _voicePadV) : 0
@@ -3153,6 +3327,13 @@ Item {
         property real _contentY: 0
         property real _contentH: 20
         property real _openProg: 0
+        // Bars disappear entirely while the user browses manually
+        // (scrolling / follow suspended): they are playback indicators,
+        // and leaving them parked on their line mid-browse reads as a
+        // bug ("the bar appeared where I scrolled to"). The bar state
+        // (_openProg) is untouched and simply fades back on resume.
+        property real _browseFade: (lv._followSuspended || lv._isUserScrolling) ? 0 : 1
+        Behavior on _browseFade { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         // Continuity hand-off: when the lane's anchor line changes during a
         // scroll step, glide the visible bar from its old screen Y to the
         // new line's resting slot with the exact scroll duration/easing.
@@ -3169,11 +3350,25 @@ Item {
         property real _pendingY: 0
         property real _pendingH: 20
 
-        width: 3
-        radius: 1.5
-        readonly property real _rawViewY: (_contentY - lyricsList.contentY + lyricsList.y)
-            + (lv.voiceDrawOn ? 0 : (_contentH - height) / 2)
-        opacity: 0.86 * Math.min(1, _openProg * 1.15)
+        // Per-bar draw direction: the left bar always draws top-down;
+        // the right bar only in alternative mode (voiceDrawOn).
+        property bool isLeftBar: false
+        readonly property bool _drawsFromTop: isLeftBar || lv.voiceDrawOn
+        // Top-anchored bars also CLOSE top-to-bottom: while a close or a
+        // far-reanchor shrink runs, the anchor is the bottom edge, so
+        // the top edge descends until the bar disappears. At
+        // _openProg == 1 both anchors coincide (full height), so the
+        // switch has no jump. Center-mode bars keep the center anchor.
+        readonly property bool _closingBottomAnchored: _drawsFromTop
+            && (closeAnim.running || reanchorOutAnim.running)
+        readonly property real _viewTopY: _contentY - lyricsList.contentY + lyricsList.y
+
+        width: lv.voiceBarWidth
+        radius: width / 2
+        readonly property real _rawViewY: _closingBottomAnchored
+            ? _viewTopY + (_contentH - height)
+            : _viewTopY + (_drawsFromTop ? 0 : (_contentH - height) / 2)
+        opacity: 0.86 * Math.min(1, _openProg * 1.15) * _browseFade
         visible: _openProg > 0.005
         height: width + Math.max(0, _contentH - width) * _openProg
         y: _yHandoff
@@ -3187,7 +3382,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 1
-            duration: 540
+            duration: lv._voiceOpenDur
             easing.type: Easing.OutBack
             easing.overshoot: 1.1
         }
@@ -3196,7 +3391,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 0
-            duration: 440
+            duration: lv._voiceCloseDur
             easing.type: Easing.InOutCubic
         }
         NumberAnimation {
@@ -3204,7 +3399,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 0
-            duration: 260
+            duration: lv._voiceReanchorOutDur
             easing.type: Easing.InOutCubic
             onFinished: {
                 if (!bar._reanchoring) return
@@ -3223,7 +3418,7 @@ Item {
             target: bar
             property: "_openProg"
             to: 1
-            duration: 480
+            duration: lv._voiceReanchorInDur
             easing.type: Easing.OutCubic
             onFinished: {
                 if (!bar._reanchoring) return
@@ -3366,6 +3561,15 @@ Item {
         }
 
         function sync() {
+            // Manual browsing (scrolling or follow suspended): never
+            // (re)open or retarget the bar mid-scroll — an open bar
+            // stays attached to its own line and simply scrolls with
+            // the content (_rawViewY derives from list contentY), so
+            // browsing past lines can never make it pop onto them.
+            if (lv._followSuspended || lv._isUserScrolling) {
+                closeGraceTimer.stop()
+                return
+            }
             if (_reanchoring && (lv._seekSnap || lv._isUserScrolling))
                 _cancelReanchor()
             if (_yHandoff && !_scrollAnim.running && !handoffAnim.running)
@@ -3373,6 +3577,7 @@ Item {
             else if (_yHandoff && (lv._seekSnap || lv._isUserScrolling))
                 _cancelHandoff()
             if (wanted) {
+                closeAnim.stop()
                 closeGraceTimer.stop()
                 var targetY = liveContentY
                 var targetH = Math.max(12, liveH)
@@ -3449,6 +3654,7 @@ Item {
 
     VoiceAgentBar {
         id: voiceBarLeft
+        isLeftBar: true
         x: lv._voiceLeftX
         color: lv._hairAccent
         wanted: lv._voiceLeftWanted

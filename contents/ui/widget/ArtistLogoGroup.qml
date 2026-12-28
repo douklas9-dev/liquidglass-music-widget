@@ -3,11 +3,12 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Effects
+import QtQuick.Window
 
 // Renders either a single official artist logo (with MarqueeText fallback) or a
 // balanced horizontal row of up to 2 collaborating artists separated by "×",
 // plus a clean "+N" overflow badge for larger collaborations. An optional
-// circular artist photo (Last.fm) may sit next to the logo(s).
+// circular artist photo (Deezer) may sit next to the logo(s).
 Item {
     id: grp
 
@@ -124,8 +125,14 @@ Item {
         anchors.horizontalCenter: grp.horizontalAlignment === Text.AlignHCenter ? parent.horizontalCenter : undefined
         spacing: grp._rowSpacing
 
+        // Left-aligned only: the avatar sits in the flow. On hover it
+        // fades via opacity (never `visible`), so the Row never loses
+        // its slot and nothing jumps sideways.
         ArtistAvatar {
-            visible: grp.artistThumbUrl !== "" && !grp._showHoverName
+            visible: grp.horizontalAlignment === Text.AlignLeft
+                && grp.artistThumbUrl !== "" && grp._avatarD > 0
+            opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName) ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
             sourceUrl: grp.artistThumbUrl
             width: grp._avatarD
             height: grp._avatarD
@@ -141,7 +148,11 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         anchors.verticalCenter: parent.verticalCenter
-        width: grp.maxWidth - (grp.artistThumbUrl !== "" ? grp._avatarD + grp._rowSpacing : 0)
+        // Center-aligned: the logo box spans the full group width so
+        // the ink is ALWAYS centered (the avatar overlays beside it,
+        // below). Left-aligned: reserve the in-flow avatar's slot.
+        width: grp.maxWidth - (grp.horizontalAlignment === Text.AlignLeft
+            && grp.artistThumbUrl !== "" ? grp._avatarD + grp._rowSpacing : 0)
         maxWidth: grp.maxWidth
         height: grp.logoHeight
         logoHeight: grp.logoHeight
@@ -163,6 +174,22 @@ Item {
     }
     }
 
+    // Center-aligned only: avatar OVERLAY left of the centered logo ink.
+    // It never enters the Row flow, so the logo stays centered with or
+    // without it, and hover (fade to the name) moves nothing.
+    ArtistAvatar {
+        visible: grp.horizontalAlignment === Text.AlignHCenter
+            && grp.artistThumbUrl !== "" && grp._avatarD > 0
+        opacity: (!grp._hasAnyMultiLogo && !grp._showHoverName) ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+        sourceUrl: grp.artistThumbUrl
+        width: grp._avatarD
+        height: grp._avatarD
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.round((grp.width - singleLogo.implicitWidth) / 2
+            - grp._rowSpacing - width)
+    }
+
     // Collaborating artists row (2–3 items, balanced width & optical height + "+N").
     Row {
         id: multiRow
@@ -177,8 +204,13 @@ Item {
         anchors.horizontalCenter: grp.horizontalAlignment === Text.AlignHCenter ? parent.horizontalCenter : undefined
         spacing: grp._rowSpacing
 
+        // Left-aligned only, in flow; fades via opacity on hover so the
+        // row never re-centers (center-aligned uses the overlay below).
         ArtistAvatar {
-            visible: grp.artistThumbUrl !== "" && grp._hasAnyMultiLogo && !grp._showHoverName
+            visible: grp.horizontalAlignment === Text.AlignLeft
+                && grp.artistThumbUrl !== "" && grp._hasAnyMultiLogo
+            opacity: grp._showHoverName ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
             sourceUrl: grp.artistThumbUrl
             width: Math.max(16, Math.ceil(grp._slotLogoH))
             height: Math.max(16, Math.ceil(grp._slotLogoH))
@@ -263,6 +295,21 @@ Item {
         }
     }
 
+    // Center-aligned only: avatar OVERLAY left of the centered multi-logo
+    // row (whose slot calculation already reserves this space). Purely
+    // positional — hover fades it in place, the row never moves.
+    ArtistAvatar {
+        visible: grp.horizontalAlignment === Text.AlignHCenter
+            && grp.artistThumbUrl !== "" && grp._hasAnyMultiLogo
+        opacity: grp._showHoverName ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+        sourceUrl: grp.artistThumbUrl
+        width: Math.max(16, Math.ceil(grp._slotLogoH))
+        height: Math.max(16, Math.ceil(grp._slotLogoH))
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.round(multiRow.x - grp._rowSpacing - width)
+    }
+
     // Direct in-place artist name overlay on hover: centered horizontally
     // and vertically over the exact same area occupied by the Artist Logo(s),
     // with zero pill/box and zero layout shift.
@@ -292,6 +339,7 @@ Item {
 
         component ArtistAvatar: Item {
         property string sourceUrl: ""
+        readonly property real _dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
         layer.enabled: sourceUrl !== ""
         layer.smooth: true
@@ -314,6 +362,8 @@ Item {
         Image {
             anchors.fill: parent
             source: parent.sourceUrl
+            sourceSize.width: Math.min(Math.max(32, Math.ceil(parent.width * parent._dpr * 2)), 1600)
+            sourceSize.height: Math.min(Math.max(32, Math.ceil(parent.height * parent._dpr * 2)), 1600)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true

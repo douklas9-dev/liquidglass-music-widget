@@ -27,10 +27,11 @@ Item {
     property bool adaptiveMediaArt: true
     property bool titleAutoShrink: false
     property int titleScrollSpeed: 22
-    property bool artworkMetaPeek: true
     property bool voiceBarsEnabled: true
     property bool voiceBarsSolo: false
     property bool voiceDrawOn: false
+    property int voiceBridgeMs: 1200
+    property real voiceBarWidth: 3.0
     property bool lyricsWordEmphasis: true
     property bool lyricsDynamicVoiceAccent: true
     property bool lyricsSectionCue: true
@@ -61,6 +62,8 @@ Item {
     property real lyricsFontSizeFactor: 0.055
     property bool showTrackTitleInLyrics: true
     property bool lyricsButtonShowLabel: true
+    property bool lyricsButtonRing: true
+    property bool lyricsHasSampledColor: false
     property var writers: []
     property string lyricsSource: ""
     property int lyricsYear: 0
@@ -170,17 +173,6 @@ id: albumArtItem
                 Behavior on radius { NumberAnimation { duration: 320; easing.type: Easing.OutQuart } }
                 fallbackIconColor: layout.colors.foreground
                 direction: layout.flipDirection
-                metaAlbum: layout.album
-                metaTrack: layout.track
-                metaArtist: layout.artist
-                metaReleased: layout.lyricsReleased
-                metaGenres: layout.lyricsGenres
-                peekEnabled: layout.artworkMetaPeek
-                metaYear: layout.lyricsYear
-                metaExplicit: layout.lyricsExplicit === true
-                metaGenre: (layout.lyricsGenres && layout.lyricsGenres.length > 0) ? layout.lyricsGenres[0] : ""
-                fontFamily: layout.fontFamily
-                foregroundColor: layout.colors.lyricsForeground
                 cardBackgroundColor: layout.colors.cardBackground
                 cardBackgroundAlpha: layout.colors.cardBackgroundOpacity
             }
@@ -246,6 +238,9 @@ id: albumArtItem
             // ── Slider ────────────────────────────────────────────────────
             MusicSlider {
                 id: slider
+                // Above the cover area: the scrub time bubble rises
+                // from the bar and must paint over the artwork edge.
+                z: 10
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -266,6 +261,9 @@ id: albumArtItem
                 bubbleBackgroundColor: Qt.rgba(layout.colors.cardBackground.r, layout.colors.cardBackground.g, layout.colors.cardBackground.b, layout.colors.cardBackgroundOpacity)
                 bubbleTextColorOnDark: layout.colors.lyricsForeground
                 bubbleTextColorOnLight: layout.colors.lyricsForeground
+                ringAccentColor: layout.lyricsAccentColor
+                ringEnabled: layout.lyricsButtonRing && layout.lyricsHasSampledColor
+                bubbleAccentTextColor: layout.colors.onSampledAccent
                 fontFamily: layout.fontFamily
                 fontSize: Math.max(8, Math.round(layout._s * 0.038))
                 formatTime: layout.formatTime
@@ -358,6 +356,11 @@ id: albumArtItem
             voiceBarsEnabled: layout.voiceBarsEnabled
             voiceBarsSolo: layout.voiceBarsSolo
             voiceDrawOn: layout.voiceDrawOn
+            voiceBridgeMs: layout.voiceBridgeMs
+            voiceBarWidth: layout.voiceBarWidth
+            ringEnabled: layout.lyricsButtonRing
+            ringAccentColor: layout.lyricsAccentColor
+            hasSampledAccent: layout.lyricsHasSampledColor
                 scrubEnabled: layout.lyricsScrub
                 sectionTicksEnabled: layout.lyricsSectionTicks
                 wordEmphasisEnabled: layout.lyricsWordEmphasis
@@ -413,6 +416,8 @@ id: albumArtItem
             fontFamily: layout.fontFamily
             lyricsActive: layout.lyricsActive
             showLabel: layout.lyricsButtonShowLabel
+            ringEnabled: layout.lyricsButtonRing
+            hasSampledAccent: layout.lyricsHasSampledColor
             onClicked: layout.toggleLyrics()
         }
     }

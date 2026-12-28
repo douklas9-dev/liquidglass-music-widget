@@ -55,10 +55,17 @@ Item {
     property string _rawMeasuredUrl: ""
 
     readonly property var _effBbox: {
-        if (cachedBbox && cachedBbox.w > 0 && cachedBbox.h > 0)
+        // Prefer a bbox carrying luminance: rows persisted by older code
+        // may lack lum/sat/darkFrac, which would silently disable the
+        // contrast tiers below (raw dark logo on dark glass). A locally
+        // re-measured bbox (same URL) outranks such a stale cache row.
+        if (cachedBbox && cachedBbox.w > 0 && cachedBbox.h > 0
+                && cachedBbox.lum !== undefined)
             return cachedBbox
         if (_localBboxUrl === logoUrl && _localBbox && _localBbox.w > 0 && _localBbox.h > 0)
             return _localBbox
+        if (cachedBbox && cachedBbox.w > 0 && cachedBbox.h > 0)
+            return cachedBbox
         return null
     }
 
@@ -135,7 +142,8 @@ Item {
         if (!logoEnabled || logoUrl === "")
             return
         if (cachedBbox && cachedBbox.w > 0 && cachedBbox.h > 0
-                && cachedBbox.darkFrac !== undefined)
+                && cachedBbox.darkFrac !== undefined
+                && cachedBbox.lum !== undefined)
             return
         if (_localBboxUrl === logoUrl && _localBbox !== null)
             return
@@ -211,7 +219,15 @@ Item {
             anchors.fill: parent
             source: root.logoEnabled ? root.logoUrl : ""
             // Preserve natural aspect ratio (do not cap height to 310 for tall logos).
-            sourceSize.width: 1024
+            // Decode size MUST stay constant per URL: sourceClipRect is
+            // expressed in decoded-pixmap pixels, and _rawW/_rawH are
+            // captured once from implicitWidth/Height. A fit-dependent
+            // sourceSize re-decodes at a new size after the clip rect was
+            // computed from the old one, cropping the logo to a wrong
+            // band (huge middle slice of the letters). 1200 covers 2x
+            // supersampling for any realistic logo slot (fanart logos
+            // are 800px native; Apple editorial templates cap at 1000).
+            sourceSize.width: 1200
             fillMode: Image.PreserveAspectFit
             sourceClipRect: root._clipReady ? root._clipRect : Qt.rect(0, 0, 0, 0)
             asynchronous: true

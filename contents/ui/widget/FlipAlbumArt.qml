@@ -20,85 +20,8 @@ Item {
     property real radius: 12
     property color fallbackIconColor: "#ffffff"
     property int direction: 1
-    // Optional metadata for the brief hover-hold peek pill (zero API calls).
-    property bool peekEnabled: true
-    property string metaTrack: ""
-    property string metaArtist: ""
-    property string metaAlbum: ""
-    property int metaYear: 0
-    property bool metaExplicit: false
-    property string metaReleased: ""
-    property string metaGenre: ""
-    property var metaGenres: []
-    property string fontFamily: ""
-    property color foregroundColor: "#ffffff"
     property color cardBackgroundColor: "#1c1c1e"
     property real cardBackgroundAlpha: 0.55
-
-    readonly property string _peekTitle: {
-        var alb = (metaAlbum || "").trim()
-        if (alb !== "") return alb
-        return (metaTrack || "").trim()
-    }
-    readonly property string _peekYear: {
-        if (metaYear > 0) return "" + metaYear
-        var m = /^(\d{4})/.exec((metaReleased || "").trim())
-        return m ? m[1] : ""
-    }
-    readonly property string _peekGenres: {
-        var out = []
-        if (metaGenres && metaGenres.length !== undefined) {
-            for (var i = 0; i < metaGenres.length && out.length < 2; i++) {
-                var g = ("" + metaGenres[i]).trim()
-                if (g !== "" && out.indexOf(g) < 0) out.push(g)
-            }
-        }
-        if (out.length === 0 && (metaGenre || "").trim() !== "")
-            out.push(metaGenre.trim())
-        return out.join(" · ")
-    }
-    readonly property string _peekDetail: {
-        var parts = []
-        var a = (metaArtist || "").trim()
-        if (a !== "") parts.push(a)
-        if (_peekYear !== "") parts.push(_peekYear)
-        if (_peekGenres !== "") parts.push(_peekGenres)
-        return parts.join(" · ")
-    }
-    readonly property bool _peekHasContent: _peekTitle !== "" || _peekDetail !== ""
-    property bool _peekShown: false
-    Timer {
-        id: _peekTimer
-        interval: 420
-        repeat: false
-        onTriggered: {
-            if (flipHover.hovered && flip.peekEnabled && flip._peekHasContent && flip.artUrl !== "")
-                flip._peekShown = true
-        }
-    }
-    HoverHandler {
-        id: flipHover
-        onHoveredChanged: {
-            if (hovered && flip.peekEnabled && flip._peekHasContent && flip.artUrl !== "") {
-                _peekTimer.restart()
-            } else {
-                _peekTimer.stop()
-                flip._peekShown = false
-            }
-        }
-    }
-    onPeekEnabledChanged: {
-        if (!peekEnabled) {
-            _peekTimer.stop()
-            _peekShown = false
-        }
-    }
-    on_PeekHasContentChanged: {
-        if (!_peekHasContent) {
-            _peekTimer.stop()
-            _peekShown = false
-        }
-    }
 
     // Ratio reported to layouts for frame sizing. The instant a
     // transition starts _showingA already points at the incoming face,
@@ -192,6 +115,34 @@ Item {
             flip._pendingPlaceholderUrl = ""
             flip._pendingPlaceholderDir = 1
             flip._processChange(u, d, true)
+        }
+    }
+
+    // Preload watchdog: Qt Image has no load timeout, so a stalled
+    // download (slow CDN/VPN) would leave _state===1 forever with the
+    // PREVIOUS cover frozen on screen. After 2.5 s abort the preload
+    // and complete onto the incoming face (its own fallback shows
+    // until the real image lands) instead of freezing the old cover.
+    Timer {
+        id: loadWatchdog
+        interval: 2500
+        repeat: false
+        onTriggered: {
+            if (flip._state !== 1) return
+            preloader.source = ""
+            flip._loadingStamped = ""
+            if (flip._pending !== "") {
+                flip._state = 0
+                var url2 = flip._pending
+                var dir2 = flip._pendingDir
+                flip._pending = ""
+                flip._pendingDir = 1
+                flip._processChange(url2, dir2)
+            } else {
+                flip._toKind = "square"
+                flip._incomingAR = 1.0
+                flip._startTransition()
+            }
         }
     }
 
@@ -395,6 +346,7 @@ Item {
 
         if (url === "") {
             transAnim.stop()
+            loadWatchdog.stop()
             preloader.source = ""
             _loadingStamped = ""
             _state = 0
@@ -460,6 +412,7 @@ Item {
         _state = 1
         _loadingStamped = stamped
         preloader.source = stamped
+        loadWatchdog.restart()
         // Source can resolve synchronously (cached/data URLs); guard on
         // _state===1 so onStatusChanged and this path never start twice.
         if (preloader.status === Image.Ready)
@@ -467,6 +420,7 @@ Item {
     }
 
     function _preloaderReady() {
+        loadWatchdog.stop()
         if (_state !== 1) return
         if (_pending !== "") {
             _state = 0
@@ -541,107 +495,6 @@ Item {
                     flip._incomingAR = 1.0
                     flip._startTransition()
                 }
-            }
-        }
-    }
-
-    // Contextual metadata peek pill: centered over the artwork, styled to
-    // match interludeCountdownPill / scrubBubble. Shows album/track title
-    // plus artist, year and genres when available (not just the album name).
-    Rectangle {
-        id: metaPeekPill
-        z: 5
-        readonly property real _pad: Math.max(8, Math.round(flip.width * 0.06))
-        readonly property real _maxW: Math.max(44, flip.width - _pad * 2)
-        readonly property int _titlePx: Math.max(11, Math.min(16, Math.round(Math.min(flip.width, flip.height) * 0.078)))
-        readonly property int _detailPx: Math.max(9, Math.min(13, Math.round(Math.min(flip.width, flip.height) * 0.060)))
-        readonly property real _innerW: width - 18
-        anchors.centerIn: parent
-        width: Math.min(_maxW, Math.max(44,
-            Math.max(metaPeekTitleMetrics.advanceWidth + (flip.metaExplicit ? 22 : 0),
-                     metaPeekDetailMetrics.advanceWidth) + 18))
-        height: metaPeekColumn.implicitHeight + 13
-        radius: height / 2
-        color: Qt.rgba(flip.cardBackgroundColor.r, flip.cardBackgroundColor.g,
-                       flip.cardBackgroundColor.b, flip.cardBackgroundAlpha)
-        opacity: (flip._peekShown && flip.peekEnabled && flip._peekHasContent) ? 1 : 0
-        scale: (flip._peekShown && flip.peekEnabled) ? 1.0 : 0.94
-        transformOrigin: Item.Center
-        visible: opacity > 0.01
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-
-        TextMetrics {
-            id: metaPeekTitleMetrics
-            font.family: flip.fontFamily
-            font.pixelSize: metaPeekPill._titlePx
-            font.weight: Font.DemiBold
-            text: flip._peekTitle
-        }
-        TextMetrics {
-            id: metaPeekDetailMetrics
-            font.family: flip.fontFamily
-            font.pixelSize: metaPeekPill._detailPx
-            font.weight: Font.Medium
-            text: flip._peekDetail
-        }
-
-        Column {
-            id: metaPeekColumn
-            anchors.centerIn: parent
-            width: metaPeekPill._innerW
-            spacing: 2
-
-            Row {
-                width: parent.width
-                spacing: 5
-                visible: flip._peekTitle !== ""
-
-                Text {
-                    width: parent.width - (flip.metaExplicit ? 19 : 0)
-                    text: flip._peekTitle
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    color: flip.foregroundColor
-                    font.family: flip.fontFamily
-                    font.pixelSize: metaPeekPill._titlePx
-                    font.weight: Font.DemiBold
-                }
-
-                Rectangle {
-                    visible: flip.metaExplicit
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 14
-                    height: 14
-                    radius: 2
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Qt.rgba(flip.foregroundColor.r, flip.foregroundColor.g,
-                                          flip.foregroundColor.b, 0.65)
-                    Text {
-                        anchors.centerIn: parent
-                        text: "E"
-                        color: flip.foregroundColor
-                        font.family: flip.fontFamily
-                        font.pixelSize: 9
-                        font.weight: Font.Bold
-                    }
-                }
-            }
-
-            Text {
-                width: parent.width
-                visible: flip._peekDetail !== ""
-                text: flip._peekDetail
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                maximumLineCount: 1
-                color: flip.foregroundColor
-                opacity: 0.82
-                font.family: flip.fontFamily
-                font.pixelSize: metaPeekPill._detailPx
-                font.weight: Font.Medium
             }
         }
     }

@@ -21,6 +21,15 @@ Item {
     property color timeLabelColor: "#ffffff"
     property real timeLabelOpacity: 0.50
     property color bubbleBackgroundColor: fillColor
+    // Cover-ring around the time bubble (same recipe as the lyrics
+    // button at rest: sampled accent mixed 65% toward white, alpha
+    // 0.95, plus an inner top sheen). Host gates it on ringEnabled &&
+    // a real sampled accent; transparent accent = no ring.
+    property color ringAccentColor: Qt.rgba(0, 0, 0, 0)
+    property bool ringEnabled: false
+    // Text color on the sampled-accent bubble fill (host passes
+    // colors.onSampledAccent).
+    property color bubbleAccentTextColor: "#ffffff"
     // Bubble text picks between these by the bubble background luminance:
     // layouts pass a white-on-dark token and a dark-on-light token, so the
     // pairing works in every Glass/Solid x Dark/Light combination.
@@ -48,9 +57,17 @@ Item {
     readonly property real _knobX: Math.max(0,
         Math.min(track.width - _knobSize, track.width * _displayRatio - _knobSize / 2))
     readonly property real _bubblePadX: Math.round(fontSize * 0.7)
-    readonly property color _bubbleText: (0.299 * bubbleBackgroundColor.r
+    // Sampled-accent bubble (lyrics-mode active family): accent fill +
+    // pure-color ring + on-accent text. _ringVisible doubles as the
+    // sampled gate (hosts pass ringEnabled only with a real sample).
+    readonly property bool _ringVisible: ringEnabled && ringAccentColor.a > 0
+    readonly property color _bubbleText: _ringVisible ? bubbleAccentTextColor
+        : ((0.299 * bubbleBackgroundColor.r
         + 0.587 * bubbleBackgroundColor.g + 0.114 * bubbleBackgroundColor.b) > 0.5
-        ? bubbleTextColorOnLight : bubbleTextColorOnDark
+        ? bubbleTextColorOnLight : bubbleTextColorOnDark)
+    readonly property color _ringColor: _ringVisible
+        ? Qt.rgba(ringAccentColor.r, ringAccentColor.g, ringAccentColor.b, 0.95)
+        : Qt.rgba(0, 0, 0, 0)
 
     Item {
         id: normalModeWrap
@@ -141,12 +158,32 @@ Item {
             width: bubbleLabel.implicitWidth + slider._bubblePadX * 2
             height: Math.round(slider.fontSize * 1.6)
             radius: height / 2
-            color: slider.bubbleBackgroundColor
+            // Translucent accent tint (never solid) while sampled.
+            color: slider._ringVisible
+                ? Qt.rgba(slider.ringAccentColor.r, slider.ringAccentColor.g,
+                          slider.ringAccentColor.b, 0.38)
+                : slider.bubbleBackgroundColor
+            border.width: slider._ringVisible ? Math.max(1.5, Math.min(2.5, Math.round(height * 0.075))) : 0
+            border.color: slider._ringColor
             // Time bubble only while dragging/previewing (like the
             // lyrics scrub bubble), never on hover alone — the knob
             // above still follows _active/hover.
             opacity: (barMouse.pressed || slider._previewActive) ? 1 : 0
             visible: opacity > 0
+
+            // Inner top sheen (same glass highlight as the lyrics
+            // button ring), inset by the border so it stays inside it.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: slider._ringVisible ? parent.border.width : 0
+                radius: height / 2
+                visible: slider._ringVisible
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+                    GradientStop { position: 0.22; color: Qt.rgba(1, 1, 1, 0.10) }
+                    GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0) }
+                }
+            }
 
             Text {
                 id: bubbleLabel

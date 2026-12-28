@@ -539,7 +539,10 @@ PlasmoidItem {
     property string _fetchInFlightKey: ""
     // In-flight lyrics XHR (latest cascade step); aborted when a new
     // track/fetch supersedes it — stale-key guards remain as backstop.
+    // _lyricsXhrs keeps every still-running request (a nested meta call
+    // overwriting the single slot must not orphan the previous XHR).
     property var _lyricsXhr: null
+    property var _lyricsXhrs: []
     property int _lyricsFailCount: 0
     property int _ttmlTryCount: 0
     property int _fetchDeadlineMs: 0   // 0 = no deadline
@@ -642,6 +645,8 @@ PlasmoidItem {
     }
 
     property string _loadedSongKey: ""
+    property int _songOffsetRetryCount: 0
+    property bool _offsetDbUnavailable: false
 
     Timer {
         id: _songOffsetRetryTimer
@@ -655,14 +660,28 @@ PlasmoidItem {
             return
         if (_loadedSongKey === _songKey)
             return
+        // Bounded retry: after 5 failed opens the offset subsystem is
+        // marked unavailable and stops waking up (idle stays flat). Other
+        // callers may still open the DB later; _offsetDbConn() success
+        // clears the flag on the next _loadSongOffset() pass.
+        if (root._offsetDbUnavailable && !_offsetDb)
+            return
         var keyAtLoad = _songKey
         _hasSongOffset = false
         _storedSongOffsetMs = 0
         var db = _offsetDbConn()
         if (!db) {
-            _songOffsetRetryTimer.restart()
+            root._songOffsetRetryCount++
+            if (root._songOffsetRetryCount >= 5) {
+                root._offsetDbUnavailable = true
+                _songOffsetRetryTimer.stop()
+            } else {
+                _songOffsetRetryTimer.restart()
+            }
             return
         }
+        root._songOffsetRetryCount = 0
+        root._offsetDbUnavailable = false
         // Synchronous read via return value (no result callback): callback-
         // style executeSql silently never fired on this Qt build (verified
         // live: rowsFound stayed -1), while INSERTs worked all along.
@@ -1204,32 +1223,69 @@ PlasmoidItem {
         })
     }
 
+    function _lyricsXhrForget(xhr) {
+        var arr = root._lyricsXhrs
+        for (var i = 0; i < arr.length; i++) {
+            if (arr[i] === xhr) {
+                arr.splice(i, 1)
+                break
+            }
+        }
+        if (root._lyricsXhr === xhr)
+            root._lyricsXhr = null
+    }
+
     function _abortLyricsXhr() {
         // The in-flight guard must not survive an abort (A→B→A
         // deadlock: a stale _fetchInFlightKey blocks the re-fetch).
         _fetchInFlightKey = ""
-        if (!_lyricsXhr) return
-        var xhr = _lyricsXhr
-        _lyricsXhr = null
-        xhr.onreadystatechange = null
-        try { xhr.abort() } catch (e) { }
+        // Snapshot the still-in-flight requests (the single slot plus
+        // any nested call it overwrote) and abort only those that are
+        // still vigente at abort time; settled XHRs already left the
+        // registry via _lyricsXhrForget().
+        var pending = root._lyricsXhrs.slice()
+        root._lyricsXhrs = []
+        var current = root._lyricsXhr
+        root._lyricsXhr = null
+        if (current && pending.indexOf(current) < 0)
+            pending.push(current)
+        for (var i = 0; i < pending.length; i++) {
+            var xhr = pending[i]
+            xhr.onreadystatechange = null
+            xhr.onerror = null
+            xhr.ontimeout = null
+            try { xhr.abort() } catch (e) { }
+        }
     }
 
     // timeoutMs: optional per-call timeout (0/omitted = 10000 ms default).
     function _lrclibGet(url, onDone, timeoutMs) {
         var xhr = new XMLHttpRequest()
+        var settled = false
+        root._lyricsXhrs.push(xhr)
         root._lyricsXhr = xhr
         xhr.timeout = (timeoutMs && timeoutMs > 0) ? timeoutMs : 10000
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
-            if (root._lyricsXhr === xhr) root._lyricsXhr = null
+        function settle() {
+            if (settled) return
+            settled = true
+            root._lyricsXhrForget(xhr)
             onDone(xhr)
         }
-        xhr.open("GET", url)
-        // LRCLIB asks clients to identify themselves; an identified client
-        // also gets a higher rate limit than a generic one.
-        xhr.setRequestHeader("User-Agent", "LiquidGlassWidgets (KDE Plasma; jaxparrow07/liquidglass-kde-widgets)")
-        xhr.send()
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return
+            settle()
+        }
+        xhr.onerror = settle
+        xhr.ontimeout = settle
+        try {
+            xhr.open("GET", url)
+            // LRCLIB asks clients to identify themselves; an identified client
+            // also gets a higher rate limit than a generic one.
+            xhr.setRequestHeader("User-Agent", "LiquidGlassWidgets (KDE Plasma; jaxparrow07/liquidglass-kde-widgets)")
+            xhr.send()
+        } catch (e) {
+            settle()
+        }
     }
 
     // 404 on the direct lookup: search LRCLIB and take the best
@@ -3283,8 +3339,12 @@ PlasmoidItem {
         }
     }
 
-    // ── Artist logo resolution (Fanart.tv priority -> TheAudioDB fallback) ──
+    // ── Artist logo resolution (source priority configurable:
+    // 0 = Fanart.tv first, 1 = Apple first; TheAudioDB always last) ──
     readonly property bool _artistLogoEnabled: plasmoid.configuration.artistLogoEnabled !== false
+    // Default (incl. instances where the key was never saved) is Apple
+    // first; only an explicit stored 0 selects Fanart.tv first.
+    readonly property int _artistLogoPriority: plasmoid.configuration.artistLogoPriority === 0 ? 0 : 1
     readonly property string _artistLogoFanartKey: (plasmoid.configuration.artistLogoFanartKey || "").trim()
     property string _artistLogoUrl: ""
     property var _artistLogoBbox: null
@@ -3295,13 +3355,16 @@ PlasmoidItem {
     property string _extraArtistNames: ""
     property string _lastLogoKey: ""
     property string _artistThumbUrl: ""
+    property string _thumbPrimaryNorm: ""
     property int _thumbReqId: 0
     property var _thumbXhr: null
-    readonly property string _artistThumbLastfmKey: (plasmoid.configuration.artistThumbLastfmKey || "").trim()
     property int _logoReqId: 0
-    property real _logoLastNetMs: 0
     property real _logoRateLimitUntilMs: 0
     property var _logoXhr: null
+    // In-flight logo XHRs keyed by reqId ({} -> [xhr, ...]): every lane
+    // (Fanart/MusicBrainz/Apple/AudioDB) registers here so a track change
+    // or the Apple deadline can abort ALL of them, not just the slot.
+    property var _logoXhrs: ({})
     property var _logoPendingQueue: []
     readonly property real _logoHitTtlMs: 30 * 24 * 3600 * 1000   // 30 days
     readonly property real _logoMissTtlMs: 7 * 24 * 3600 * 1000   // 7 days
@@ -3419,28 +3482,87 @@ PlasmoidItem {
         } catch (e) { }
     }
 
+    function _logoXhrRegister(reqId, xhr) {
+        var id = "" + (reqId || root._logoReqId)
+        if (!root._logoXhrs[id])
+            root._logoXhrs[id] = []
+        if (root._logoXhrs[id].indexOf(xhr) < 0)
+            root._logoXhrs[id].push(xhr)
+    }
+
+    function _logoXhrForget(reqId, xhr) {
+        var id = "" + (reqId || root._logoReqId)
+        var arr = root._logoXhrs[id]
+        if (arr) {
+            for (var i = 0; i < arr.length; i++) {
+                if (arr[i] === xhr) {
+                    arr.splice(i, 1)
+                    break
+                }
+            }
+            if (arr.length === 0)
+                delete root._logoXhrs[id]
+        }
+        if (root._logoXhr === xhr)
+            root._logoXhr = null
+    }
+
+    // Abort every registered XHR for reqId (0 = all reqIds). The Apple
+    // token fetch is settled through its single settle function so
+    // _appleTokenFetching can never stay stuck; its waiters then run
+    // their stale/inconclusive paths exactly once.
+    function _abortLogoXhrsForReq(reqId) {
+        var targets = []
+        var keys = Object.keys(root._logoXhrs)
+        for (var ki = 0; ki < keys.length; ki++) {
+            if (reqId !== 0 && keys[ki] !== ("" + reqId))
+                continue
+            var arr = root._logoXhrs[keys[ki]]
+            delete root._logoXhrs[keys[ki]]
+            for (var ai = 0; ai < arr.length; ai++)
+                targets.push({ reqId: Number(keys[ki]) || 0, xhr: arr[ai] })
+        }
+        for (var ti = 0; ti < targets.length; ti++) {
+            var tx = targets[ti].xhr
+            if (root._logoXhr === tx)
+                root._logoXhr = null
+            if (tx === root._appleTokenXhr && root._appleTokenSettle) {
+                root._appleTokenSettle("", "inconclusive")
+                continue
+            }
+            tx.onreadystatechange = null
+            tx.onerror = null
+            tx.ontimeout = null
+            try { tx.abort() } catch (e) { }
+        }
+    }
+
     function _abortLogoXhr() {
+        _abortLogoXhrsForReq(0)
         if (_logoXhr) {
             try { _logoXhr.abort() } catch (e) { }
             _logoXhr = null
         }
+        _appleLogoDeadlineTimer.stop()
+        root._appleLaneAbort = null
     }
 
-    function _logoHttpGetJson(url, reqId, onDone, userAgent) {
-        _abortLogoXhr()
+    function _logoHttpGetJson(url, reqId, onDone, userAgent, timeoutMs) {
+        _abortLogoXhrsForReq(reqId)
         var xhr = new XMLHttpRequest()
         var finished = false
         function complete(data, status) {
             if (finished) return
             finished = true
-            if (root._logoXhr === xhr) root._logoXhr = null
+            root._logoXhrForget(reqId, xhr)
             if (reqId !== root._logoReqId) return
             if (status === 429)
                 root._logoRateLimitUntilMs = Date.now() + 60000
             onDone(data, status)
         }
-        xhr.timeout = 8000
+        xhr.timeout = (timeoutMs && timeoutMs > 0) ? timeoutMs : 8000
         _logoXhr = xhr
+        root._logoXhrRegister(reqId, xhr)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             if (xhr.status === 429) {
@@ -3533,16 +3655,31 @@ PlasmoidItem {
     // anonymous web-player JWT -> iTunes Search for the Apple artist id ->
     // amp-api artist detail with extend=editorialArtwork. The logo lives
     // at attributes.editorialArtwork.musicContentColorLogoTrimmed (a
-    // {w}x{h} URL template). Only reached when Fanart.tv and TheAudioDB
-    // both miss, so the token scrape (one bundle download, cached until
-    // the JWT expires) almost never runs. Any failure degrades to the
-    // pre-existing miss path with the usual negative caching.
+    // {w}x{h} URL template). Default lane order is Apple -> Fanart.tv ->
+    // TheAudioDB (artistLogoPriority=1); the token scrape runs at most
+    // once per JWT lifetime hereafter (cached in metaCache). The whole
+    // lane is bounded by a 7000 ms single-shot deadline; only a
+    // definitive empty answer earns the appleMiss negative cache,
+    // timeouts/errors never do.
     property string _appleToken: ""
     property real _appleTokenExpMs: 0
     property bool _appleTokenFailed: false
     property bool _appleTokenFetching: false
     property bool _appleTokenLoaded: false
     property var _appleTokenWaiters: []
+    property var _appleTokenXhr: null
+    property var _appleTokenSettle: null
+    property var _appleLaneAbort: null
+
+    Timer {
+        id: _appleLogoDeadlineTimer
+        interval: 7000
+        repeat: false
+        onTriggered: {
+            var f = root._appleLaneAbort
+            if (f) f()
+        }
+    }
 
     function _b64DecodeAscii(str) {
         var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -3607,14 +3744,21 @@ PlasmoidItem {
         } catch (e) { }
     }
 
-    function _appleTokenFlush(tok) {
+    // Single settle point for a token fetch: always releases
+    // _appleTokenFetching (success, error, timeout and abort alike).
+    // outcome: "ok" | "definitive" (scrape answered empty) |
+    // "inconclusive" (timeout/error/abort — never negatively cached).
+    function _appleTokenFlush(tok, outcome, markFailed) {
         root._appleTokenFetching = false
+        root._appleTokenXhr = null
         if (tok)
             root._appleTokenFailed = false
+        else if (markFailed)
+            root._appleTokenFailed = true
         var waiters = root._appleTokenWaiters
         root._appleTokenWaiters = []
         for (var i = 0; i < waiters.length; i++)
-            waiters[i](tok)
+            waiters[i](tok, outcome)
     }
 
     function _appleTokenAccept(tok) {
@@ -3631,22 +3775,22 @@ PlasmoidItem {
         return root._appleTokenExpMs > Date.now() + 60000
     }
 
-    function _appleGetToken(cb, force) {
+    function _appleGetToken(cb, force, reqId) {
         var now = Date.now()
         if (!force && root._appleToken !== "" && root._appleTokenExpMs > now + 60000) {
-            cb(root._appleToken)
+            cb(root._appleToken, "ok")
             return
         }
         if (!force && !root._appleTokenLoaded) {
             root._appleTokenLoaded = true
             var stored = root._metaCacheGet("appleJwt")
             if (stored && stored.value && root._appleTokenAccept(stored.value)) {
-                cb(root._appleToken)
+                cb(root._appleToken, "ok")
                 return
             }
         }
         if (root._appleTokenFailed && !force) {
-            cb("")
+            cb("", "definitive")
             return
         }
         if (force) {
@@ -3658,11 +3802,34 @@ PlasmoidItem {
         if (root._appleTokenFetching)
             return
         root._appleTokenFetching = true
+        var settled = false
+        var tracked = []
+        var sawError = false
+        function settle(tok, outcome, markFailed) {
+            if (settled) return
+            settled = true
+            if (root._appleTokenSettle === settle)
+                root._appleTokenSettle = null
+            for (var ti = 0; ti < tracked.length; ti++) {
+                var tx = tracked[ti]
+                root._logoXhrForget(reqId, tx)
+                tx.onreadystatechange = null
+                tx.onerror = null
+                tx.ontimeout = null
+                try { tx.abort() } catch (e) { }
+            }
+            root._appleTokenFlush(tok, outcome, markFailed)
+        }
+        root._appleTokenSettle = settle
         var pageXhr = new XMLHttpRequest()
-        pageXhr.open("GET", "https://music.apple.com/us/browse")
+        tracked.push(pageXhr)
+        root._appleTokenXhr = pageXhr
+        root._logoXhrRegister(reqId, pageXhr)
+        pageXhr.timeout = 2500
         pageXhr.onreadystatechange = function() {
-            if (pageXhr.readyState !== 4)
+            if (pageXhr.readyState !== 4 || settled)
                 return
+            root._logoXhrForget(reqId, pageXhr)
             var srcs = []
             if (pageXhr.status === 200) {
                 var re = /src="((?:https?:\/\/[^"]*\/assets\/|\/assets\/)index[^"]*\.js)"/g
@@ -3671,23 +3838,39 @@ PlasmoidItem {
                 while ((m = re.exec(html)) !== null && srcs.length < 3)
                     srcs.push(m[1])
             }
+            if (pageXhr.status !== 200) {
+                settle("", "inconclusive", false)
+                return
+            }
             if (srcs.length === 0) {
-                root._appleTokenFailed = true
-                root._appleTokenFlush("")
+                settle("", "definitive", true)
                 return
             }
             var tryBundle = function(idx) {
+                if (settled)
+                    return
                 if (idx >= srcs.length) {
-                    root._appleTokenFailed = true
-                    root._appleTokenFlush("")
+                    settle("", sawError ? "inconclusive" : "definitive", !sawError)
                     return
                 }
                 var src = srcs[idx]
                 var url = src.indexOf("http") === 0 ? src : "https://music.apple.com" + src
                 var bx = new XMLHttpRequest()
-                bx.open("GET", url)
+                tracked.push(bx)
+                root._appleTokenXhr = bx
+                root._logoXhrRegister(reqId, bx)
+                bx.timeout = 2500
+                var bundleDone = false
+                function bundleNext() {
+                    if (bundleDone) return
+                    bundleDone = true
+                    root._logoXhrForget(reqId, bx)
+                    if (root._appleTokenXhr === bx)
+                        root._appleTokenXhr = null
+                    tryBundle(idx + 1)
+                }
                 bx.onreadystatechange = function() {
-                    if (bx.readyState !== 4)
+                    if (bx.readyState !== 4 || bundleDone || settled)
                         return
                     var found = ""
                     if (bx.status === 200) {
@@ -3700,68 +3883,122 @@ PlasmoidItem {
                                 break
                             }
                         }
+                    } else if (bx.status !== 404) {
+                        sawError = true
                     }
-                    if (found)
-                        root._appleTokenFlush(found)
-                    else
-                        tryBundle(idx + 1)
+                    if (found) {
+                        bundleDone = true
+                        root._logoXhrForget(reqId, bx)
+                        settle(found, "ok", false)
+                    } else {
+                        bundleNext()
+                    }
                 }
-                bx.send()
+                bx.onerror = function() { sawError = true; bundleNext() }
+                bx.ontimeout = function() { sawError = true; bundleNext() }
+                try {
+                    bx.open("GET", url)
+                    bx.send()
+                } catch (e) {
+                    sawError = true
+                    bundleNext()
+                }
             }
             tryBundle(0)
         }
-        pageXhr.send()
+        pageXhr.onerror = function() { settle("", "inconclusive", false) }
+        pageXhr.ontimeout = function() { settle("", "inconclusive", false) }
+        try {
+            pageXhr.open("GET", "https://music.apple.com/us/browse")
+            pageXhr.send()
+        } catch (e) {
+            settle("", "inconclusive", false)
+        }
     }
 
-    function _appleSearchArtistId(name, cb) {
+    function _appleSearchArtistId(name, cb, reqId) {
         var xhr = new XMLHttpRequest()
-        xhr.open("GET", "https://itunes.apple.com/search?term="
-            + encodeURIComponent(name) + "&entity=musicArtist&limit=1&lang=en_us")
+        var settled = false
+        function settle(id, outcome) {
+            if (settled) return
+            settled = true
+            root._logoXhrForget(reqId, xhr)
+            cb(id, outcome)
+        }
+        xhr.timeout = 2500
+        root._logoXhrRegister(reqId, xhr)
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== 4)
                 return
-            var id = ""
             if (xhr.status === 200) {
+                var id = ""
+                var parseOk = true
                 try {
                     var data = JSON.parse(xhr.responseText)
                     var res = (data && Array.isArray(data.results)) ? data.results : []
-                    if (res.length > 0 && res[0].artistId
-                            && root._artistLogoIdentityOk(name, res[0].artistName || "", ""))
-                        id = "" + res[0].artistId
-                } catch (e) { }
+                    for (var ri = 0; ri < res.length && id === ""; ri++) {
+                        if (res[ri] && res[ri].artistId
+                                && root._artistLogoIdentityOk(name, res[ri].artistName || "", ""))
+                            id = "" + res[ri].artistId
+                    }
+                } catch (e) { parseOk = false }
+                if (id !== "")
+                    settle(id, "ok")
+                else
+                    settle("", parseOk ? "definitive" : "inconclusive")
+            } else if (xhr.status === 404) {
+                settle("", "definitive")
+            } else {
+                settle("", "inconclusive")
             }
-            cb(id)
         }
-        xhr.send()
+        xhr.onerror = function() { settle("", "inconclusive") }
+        xhr.ontimeout = function() { settle("", "inconclusive") }
+        try {
+            xhr.open("GET", "https://itunes.apple.com/search?term="
+                + encodeURIComponent(name) + "&entity=musicArtist&limit=5&lang=en_us")
+            xhr.send()
+        } catch (e) {
+            settle("", "inconclusive")
+        }
     }
 
-    function _appleEditorialLogoUrl(appleId, name, cb, retried) {
-        root._appleGetToken(function(tok) {
+    function _appleEditorialLogoUrl(appleId, name, cb, retried, reqId) {
+        root._appleGetToken(function(tok, tokOutcome) {
+            if (reqId && reqId !== root._logoReqId) return
             if (!tok) {
-                cb("")
+                cb("", tokOutcome === "definitive" ? "definitive" : "inconclusive")
                 return
             }
             var xhr = new XMLHttpRequest()
-            xhr.open("GET", "https://amp-api.music.apple.com/v1/catalog/us/artists/"
-                + encodeURIComponent(appleId)
-                + "?extend=editorialArtwork,hero,keyColor&art[url]=c,f&l=en-US&platform=web")
-            xhr.setRequestHeader("Authorization", "Bearer " + tok)
-            xhr.setRequestHeader("Origin", "https://music.apple.com")
+            var settled = false
+            function settle(url, outcome) {
+                if (settled) return
+                settled = true
+                root._logoXhrForget(reqId, xhr)
+                cb(url, outcome)
+            }
+            xhr.timeout = 3000
+            root._logoXhrRegister(reqId, xhr)
             xhr.onreadystatechange = function() {
                 if (xhr.readyState !== 4)
                     return
                 if ((xhr.status === 401 || xhr.status === 403) && !retried) {
-                    root._appleGetToken(function(tok2) {
+                    settled = true
+                    root._logoXhrForget(reqId, xhr)
+                    root._appleGetToken(function(tok2, tokOutcome2) {
+                        if (reqId && reqId !== root._logoReqId) return
                         if (!tok2) {
-                            cb("")
+                            cb("", tokOutcome2 === "definitive" ? "definitive" : "inconclusive")
                             return
                         }
-                        root._appleEditorialLogoUrl(appleId, name, cb, true)
-                    }, true)
+                        root._appleEditorialLogoUrl(appleId, name, cb, true, reqId)
+                    }, true, reqId)
                     return
                 }
-                var url = ""
                 if (xhr.status === 200) {
+                    var url = ""
+                    var parseOk = true
                     try {
                         var data = JSON.parse(xhr.responseText)
                         var arr = (data && Array.isArray(data.data)) ? data.data : []
@@ -3784,12 +4021,30 @@ PlasmoidItem {
                                     url = u
                             }
                         }
-                    } catch (e) { url = "" }
+                    } catch (e) { parseOk = false }
+                    if (url !== "")
+                        settle(url, "ok")
+                    else
+                        settle("", parseOk ? "definitive" : "inconclusive")
+                } else if (xhr.status === 404) {
+                    settle("", "definitive")
+                } else {
+                    settle("", "inconclusive")
                 }
-                cb(url)
             }
-            xhr.send()
-        }, retried === true)
+            xhr.onerror = function() { settle("", "inconclusive") }
+            xhr.ontimeout = function() { settle("", "inconclusive") }
+            try {
+                xhr.open("GET", "https://amp-api.music.apple.com/v1/catalog/us/artists/"
+                    + encodeURIComponent(appleId)
+                    + "?extend=editorialArtwork,hero,keyColor&art[url]=c,f&l=en-US&platform=web")
+                xhr.setRequestHeader("Authorization", "Bearer " + tok)
+                xhr.setRequestHeader("Origin", "https://music.apple.com")
+                xhr.send()
+            } catch (e) {
+                settle("", "inconclusive")
+            }
+        }, retried === true, reqId)
     }
 
     function _resolveArtistWithFallback(slotIdx, item, reqId, onDone) {
@@ -3799,9 +4054,19 @@ PlasmoidItem {
         var cachedUrl = (cached && cached.status === "ok" && cached.logoUrl) ? cached.logoUrl : ""
         var cachedSrc = (cached && cached.source) ? cached.source : ""
         var cachedMbid = (cached && cached.mbid) ? cached.mbid : ""
+        var chainInconclusive = false
+        var fanartTriedMbid = ""
+        var appleFirst = root._artistLogoPriority === 1
 
         function finish(url, src, mbid, status, bbox) {
             if (reqId !== root._logoReqId) return
+            // Negative-cache policy: a "miss" row (7 d) is written ONLY
+            // when the complete chain finished with definitive empty
+            // answers (404 / empty API results). Any timeout, network
+            // error, abort or exceeded deadline along the way makes the
+            // outcome transient instead — never poison the cache.
+            if (status === "miss" && chainInconclusive)
+                status = "transient"
             if (status !== "transient")
                 root._writeArtistLogoCache(key, url, src, mbid, status, bbox || null)
             if (slotIdx >= 0)
@@ -3809,13 +4074,23 @@ PlasmoidItem {
             onDone(status === "ok")
         }
 
+        function isDefinitiveStatus(status) {
+            return status === 404 || (status >= 200 && status < 300)
+        }
+
         function queryTheAudioDb(allowFanartFollowup) {
             var tUrl = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(name)
-            root._logoLastNetMs = Date.now()
             root._logoHttpGetJson(tUrl, reqId, function(data, status) {
                 if (reqId !== root._logoReqId) return
                 if (!data && status !== 200) {
-                    finish(cachedUrl, cachedSrc, cachedMbid, cachedUrl ? "ok" : "transient", cached ? cached.bbox : null)
+                    if (status === 404 && !cachedUrl) {
+                        finish("", "", cachedMbid, "miss", null)
+                    } else if (cachedUrl) {
+                        finish(cachedUrl, cachedSrc, cachedMbid, "ok", cached ? cached.bbox : null)
+                    } else {
+                        chainInconclusive = true
+                        finish("", "", cachedMbid, "transient", null)
+                    }
                     return
                 }
                 var list = (data && Array.isArray(data.artists)) ? data.artists : []
@@ -3833,21 +4108,21 @@ PlasmoidItem {
                 }
                 var tadbLogo = root._validLogoUrl(matched.strArtistLogo) ? ("" + matched.strArtistLogo).trim() : ""
                 var mbid = ("" + (matched.strMusicBrainzID || "")).trim() || cachedMbid
-                if (allowFanartFollowup && root._artistLogoFanartKey && mbid) {
-                    queryFanart(mbid, tadbLogo, "theaudiodb", false)
+                if (allowFanartFollowup && root._artistLogoFanartKey && mbid && mbid !== fanartTriedMbid) {
+                    queryFanart(mbid, tadbLogo, "theaudiodb", "finish")
                 } else if (tadbLogo) {
                     finish(tadbLogo, "theaudiodb", mbid, "ok", null)
                 } else {
                     finish("", "", mbid, "miss", null)
                 }
-            })
+            }, "", 3500)
         }
 
-        function queryFanart(mbid, fallbackUrl, fallbackSrc, tryTadbOnMiss) {
+        function queryFanart(mbid, fallbackUrl, fallbackSrc, afterMiss) {
+            fanartTriedMbid = mbid
             var fUrl = "https://webservice.fanart.tv/v3/music/"
                 + encodeURIComponent(mbid)
                 + "?api_key=" + encodeURIComponent(root._artistLogoFanartKey)
-            root._logoLastNetMs = Date.now()
             root._logoHttpGetJson(fUrl, reqId, function(data, status) {
                 if (reqId !== root._logoReqId) return
                 var fanartUrl = root._pickFanartLogo(data)
@@ -3855,21 +4130,29 @@ PlasmoidItem {
                     finish(fanartUrl, "fanart.tv", mbid, "ok", null)
                 } else if (fallbackUrl) {
                     finish(fallbackUrl, fallbackSrc, mbid, "ok", null)
-                } else if (tryTadbOnMiss) {
-                    queryTheAudioDb(false)
-                } else if (status === 404 || (status >= 200 && status < 300)) {
+                } else if (afterMiss === "apple") {
+                    if (!isDefinitiveStatus(status))
+                        chainInconclusive = true
+                    queryAppleThenAudioDb()
+                } else if (afterMiss === "audiodb") {
+                    // Apple-first order: Fanart already had its chance,
+                    // so a miss falls through to TheAudioDB last.
+                    if (!isDefinitiveStatus(status))
+                        chainInconclusive = true
+                    queryTheAudioDb(true)
+                } else if (isDefinitiveStatus(status)) {
                     finish("", "", mbid, "miss", null)
                 } else {
+                    chainInconclusive = true
                     finish("", "", mbid, "transient", null)
                 }
-            })
+            }, "", 4000)
         }
 
-        function queryMusicBrainzThenFanart() {
+        function queryMusicBrainzThenFanart(fanartAfterMiss, noMbidNext) {
             var mbUrl = "https://musicbrainz.org/ws/2/artist/?query="
                 + encodeURIComponent("artist:\"" + name + "\"")
                 + "&fmt=json&limit=5"
-            root._logoLastNetMs = Date.now()
             root._logoHttpGetJson(mbUrl, reqId, function(data, status) {
                 if (reqId !== root._logoReqId) return
                 var artists = (data && Array.isArray(data.artists)) ? data.artists : []
@@ -3884,58 +4167,113 @@ PlasmoidItem {
                     }
                 }
                 if (bestMbid) {
-                    queryFanart(bestMbid, cachedUrl, cachedSrc, true)
+                    queryFanart(bestMbid, cachedUrl, cachedSrc,
+                        fanartAfterMiss === undefined ? "apple" : fanartAfterMiss)
+                } else {
+                    if (!isDefinitiveStatus(status))
+                        chainInconclusive = true
+                    if (noMbidNext === "audiodb")
+                        queryTheAudioDb(true)
+                    else
+                        queryAppleThenAudioDb()
+                }
+            }, "LiquidGlassMusicWidget/1.0 (https://github.com/jaxparrow07/macos-widgets)", 3500)
+        }
+
+        function queryAppleThenAudioDb() {
+            var appleMissKey = "appleMiss:" + key
+            var appleMissRow = root._metaCacheGet(appleMissKey)
+            var appleMissAt = appleMissRow ? (Number(appleMissRow.fetchedMs) || 0) : 0
+            var appleFreshMiss = appleMissAt > 0
+                && (Date.now() - appleMissAt) < root._logoMissTtlMs
+            // After an Apple miss: Fanart-first keeps the existing
+            // route (TheAudioDB with Fanart follow-up); Apple-first
+            // tries Fanart next and TheAudioDB stays the last fallback.
+            function afterAppleMiss() {
+                if (appleFirst && root._artistLogoFanartKey !== "") {
+                    if (cachedMbid !== "" && cachedMbid !== fanartTriedMbid)
+                        queryFanart(cachedMbid, "", "", "audiodb")
+                    else
+                        queryMusicBrainzThenFanart("audiodb", "audiodb")
                 } else {
                     queryTheAudioDb(true)
                 }
-            }, "LiquidGlassMusicWidget/1.0 (https://github.com/jaxparrow07/macos-widgets)")
+            }
+            if (cachedSrc === "apple" && cachedUrl) {
+                finish(cachedUrl, "apple", cachedMbid, "ok", cached ? cached.bbox : null)
+                return
+            }
+            if (appleFreshMiss) {
+                afterAppleMiss()
+                return
+            }
+            var appleSettled = false
+            function settleApple(url, outcome) {
+                if (appleSettled) return
+                appleSettled = true
+                _appleLogoDeadlineTimer.stop()
+                if (root._appleLaneAbort === abortAppleLane)
+                    root._appleLaneAbort = null
+                if (reqId !== root._logoReqId) return
+                if (url) {
+                    finish(url, "apple", cachedMbid, "ok", null)
+                    return
+                }
+                if (outcome === "definitive") {
+                    // Only a definitive empty Apple answer is remembered
+                    // as a miss; timeouts/errors/deadline stay transient.
+                    root._metaCacheSet(appleMissKey, "1")
+                } else {
+                    chainInconclusive = true
+                }
+                afterAppleMiss()
+            }
+            function abortAppleLane() {
+                if (appleSettled) return
+                root._abortLogoXhrsForReq(reqId)
+                settleApple("", "inconclusive")
+            }
+            root._appleLaneAbort = abortAppleLane
+            _appleLogoDeadlineTimer.restart()
+            root._appleSearchArtistId(name, function(appleId, outcome) {
+                if (reqId !== root._logoReqId || appleSettled) return
+                if (!appleId) {
+                    settleApple("", outcome)
+                    return
+                }
+                root._appleEditorialLogoUrl(appleId, name, function(url, outcome2) {
+                    if (reqId !== root._logoReqId || appleSettled) return
+                    settleApple(url, outcome2)
+                }, false, reqId)
+            }, reqId)
         }
 
-        function proceedExisting() {
+        function startFanartLane() {
             // Fanart.tv whenever user supplied an API key.
             if (root._artistLogoFanartKey !== "") {
                 if (cachedMbid !== "")
-                    queryFanart(cachedMbid, cachedUrl, cachedSrc, cachedUrl === "")
+                    queryFanart(cachedMbid, cachedUrl, cachedSrc, "apple")
                 else
                     queryMusicBrainzThenFanart()
             } else {
-                // No Fanart.tv key -> zero-config TheAudioDB fallback.
-                queryTheAudioDb(false)
+                // No Fanart.tv key -> Apple lane, then TheAudioDB fallback.
+                queryAppleThenAudioDb()
             }
         }
 
-        // Priority #0: Apple editorial artwork logo (the current official
-        // artist wordmark). Negative results are remembered per artist in
-        // metaCache so the search/token cost is only paid once per miss
-        // TTL; any failure falls through to the existing chain untouched.
-        var appleMissKey = "appleMiss:" + key
-        var appleMissRow = root._metaCacheGet(appleMissKey)
-        var appleMissAt = appleMissRow ? (Number(appleMissRow.fetchedMs) || 0) : 0
-        var appleFreshMiss = appleMissAt > 0
-            && (Date.now() - appleMissAt) < root._logoMissTtlMs
-        if (cachedSrc === "apple" && cachedUrl) {
+        if (appleFirst) {
+            // Apple first: a cached Apple logo still wins outright;
+            // otherwise the Apple lane runs first and its miss routes
+            // to Fanart, with TheAudioDB last (afterAppleMiss).
+            if (cachedSrc === "apple" && cachedUrl) {
+                finish(cachedUrl, "apple", cachedMbid, "ok", cached ? cached.bbox : null)
+            } else {
+                queryAppleThenAudioDb()
+            }
+        } else if (cachedSrc === "apple" && cachedUrl && root._artistLogoFanartKey === "") {
             finish(cachedUrl, "apple", cachedMbid, "ok", cached ? cached.bbox : null)
-        } else if (!appleFreshMiss) {
-            root._logoLastNetMs = Date.now()
-            root._appleSearchArtistId(name, function(appleId) {
-                if (reqId !== root._logoReqId) return
-                if (!appleId) {
-                    root._metaCacheSet(appleMissKey, "1")
-                    proceedExisting()
-                    return
-                }
-                root._appleEditorialLogoUrl(appleId, name, function(url) {
-                    if (reqId !== root._logoReqId) return
-                    if (url) {
-                        finish(url, "apple", cachedMbid, "ok", null)
-                    } else {
-                        root._metaCacheSet(appleMissKey, "1")
-                        proceedExisting()
-                    }
-                }, false)
-            })
         } else {
-            proceedExisting()
+            startFanartLane()
         }
     }
 
@@ -3943,8 +4281,8 @@ PlasmoidItem {
         var raw = (root.artist || "").trim()
         if (!root._artistLogoEnabled || raw === "") {
             _logoFetchTimer.stop()
-            _abortLogoXhr()
             root._logoReqId++
+            _abortLogoXhr()
             root._lastLogoKey = ""
             root._artistLogoUrl = ""
             root._artistLogoBbox = null
@@ -4044,22 +4382,58 @@ PlasmoidItem {
         }
     }
 
-    // Artist photo (Last.fm): cached in the artistLogos table under a
-    // "|thumb" key suffix. Dormant until the user pastes a free key.
+    // Artist photo (Deezer): cached in the artistLogos table under a
+    // "|thumb" key suffix. No API key needed (public search endpoint).
+    // MPRIS artists often arrive as "Name feat. Other": the feat. suffix
+    // (and everything after it) is stripped before the query AND before
+    // the exact normalized match, so a featured artist never becomes
+    // the query. No exact match -> no new thumb (never guess another
+    // artist's picture).
+
+    function _stripFeatSuffix(s) {
+        var t = (s === null || s === undefined) ? "" : ("" + s)
+        var m = /\b(?:feat\.?|ft\.?|featuring)\b/i.exec(t)
+        if (m)
+            t = t.substring(0, m.index)
+        return t.replace(/[\s\-\(\[]+$/, "").trim()
+    }
+
+    function _normalizeDeezerName(s) {
+        var t = root._stripFeatSuffix(s).toLowerCase()
+        if (typeof t.normalize === "function") {
+            try { t = t.normalize("NFD") } catch (e) { }
+            t = t.replace(/[\u0300-\u036f]/g, "")
+        }
+        return t.replace(/\s+/g, " ").replace(/^ +| +$/g, "")
+    }
+
     function _scheduleArtistThumbLookup() {
         var raw = (root.artist || "").trim()
         root._thumbReqId++
         var reqId = root._thumbReqId
         if (root._thumbXhr) {
-            try { root._thumbXhr.abort() } catch (e) { }
+            var prevXhr = root._thumbXhr
             root._thumbXhr = null
+            prevXhr.onreadystatechange = null
+            prevXhr.onerror = null
+            prevXhr.ontimeout = null
+            try { prevXhr.abort() } catch (e) { }
         }
-        if (!root._artistLogoEnabled || raw === "" || root._artistThumbLastfmKey === "") {
+        if (!root._artistLogoEnabled || raw === "") {
             root._artistThumbUrl = ""
+            root._thumbPrimaryNorm = ""
             return
         }
         var parts = root._splitCollabArtists(raw)
-        var primaryName = parts.length > 0 ? parts[0].name : raw
+        var primaryName = root._stripFeatSuffix(parts.length > 0 ? parts[0].name : raw)
+        var primaryNorm = root._normalizeDeezerName(primaryName)
+        if (primaryNorm === "") {
+            root._artistThumbUrl = ""
+            root._thumbPrimaryNorm = ""
+            return
+        }
+        var cacheChanged = primaryNorm !== root._thumbPrimaryNorm
+        root._thumbPrimaryNorm = primaryNorm
         var cacheKey = root._logoNormalizeKey(primaryName) + "|thumb"
         var cached = root._readArtistLogoCache(cacheKey)
         if (cached) {
@@ -4069,45 +4443,77 @@ PlasmoidItem {
                 return
             }
             if (cached.status === "miss" && age < root._logoMissTtlMs) {
-                root._artistThumbUrl = ""
+                if (cacheChanged)
+                    root._artistThumbUrl = ""
                 return
             }
         }
-        root._artistThumbUrl = ""
+        // Same normalized artist: keep the current thumb while Deezer
+        // answers (no flicker). Changed artist: clear now — showing the
+        // previous artist's photo would be wrong.
+        if (cacheChanged)
+            root._artistThumbUrl = ""
         var xhr = new XMLHttpRequest()
         root._thumbXhr = xhr
-        xhr.open("GET", "https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist="
-            + encodeURIComponent(primaryName)
-            + "&api_key=" + encodeURIComponent(root._artistThumbLastfmKey)
-            + "&format=json")
+        xhr.timeout = 3500
+        var settled = false
+        function doneThumb(imgUrl, definitive) {
+            if (settled) return
+            settled = true
+            if (root._thumbXhr === xhr)
+                root._thumbXhr = null
+            if (reqId !== root._thumbReqId) return
+            if (imgUrl !== "") {
+                root._writeArtistLogoCache(cacheKey, imgUrl, "deezer", "", "ok", null)
+                root._artistThumbUrl = imgUrl
+            } else if (definitive) {
+                // Definitive empty (404 / 200 without an exact match):
+                // negative-cache 7 d, same as logos. _artistThumbUrl is
+                // left as-is (kept for same artist, already cleared for
+                // a changed one) — never substitute another artist.
+                root._writeArtistLogoCache(cacheKey, "", "deezer", "", "miss", null)
+            }
+            // Inconclusive (timeout/error/non-200/parse failure): no
+            // cache write, no thumb change; retried next artist change.
+        }
         xhr.onreadystatechange = function() {
-            if (xhr.readyState !== 4 || root._thumbReqId !== reqId) return
-            root._thumbXhr = null
-            var imgUrl = ""
+            if (xhr.readyState !== 4) return
             if (xhr.status === 200) {
+                var imgUrl = ""
+                var parseOk = true
                 try {
                     var data = JSON.parse(xhr.responseText)
-                    var imgs = (data && data.artist && data.artist.image) ? data.artist.image : []
-                    var pref = ["mega", "extralarge", "large", "medium", "small"]
-                    for (var pi = 0; pi < pref.length && imgUrl === ""; pi++) {
-                        for (var ii = 0; ii < imgs.length; ii++) {
-                            if (imgs[ii].size === pref[pi] && imgs[ii]["#text"]) {
-                                imgUrl = imgs[ii]["#text"]
-                                break
-                            }
+                    var results = (data && Array.isArray(data.data)) ? data.data : []
+                    for (var i = 0; i < results.length; i++) {
+                        var cand = results[i]
+                        if (cand && root._normalizeDeezerName(cand.name || "") === primaryNorm) {
+                            var pic = ("" + (cand.picture_big || "")).trim()
+                            if (root._validLogoUrl(pic))
+                                imgUrl = pic
+                            break
                         }
                     }
-                } catch (e) { imgUrl = "" }
-            }
-            if (imgUrl !== "" && root._validLogoUrl(imgUrl)) {
-                root._writeArtistLogoCache(cacheKey, imgUrl, "lastfm", "", "ok", null)
-                if (root._thumbReqId === reqId)
-                    root._artistThumbUrl = imgUrl
+                } catch (e) { parseOk = false }
+                if (imgUrl !== "")
+                    doneThumb(imgUrl, true)
+                else
+                    doneThumb("", parseOk)
+            } else if (xhr.status === 404) {
+                doneThumb("", true)
             } else {
-                root._writeArtistLogoCache(cacheKey, "", "lastfm", "", "miss", null)
+                doneThumb("", false)
             }
         }
-        xhr.send()
+        xhr.onerror = function() { doneThumb("", false) }
+        xhr.ontimeout = function() { doneThumb("", false) }
+        try {
+            xhr.open("GET", "https://api.deezer.com/search/artist?q="
+                + encodeURIComponent(primaryName)
+                + "&limit=5&strict=on")
+            xhr.send()
+        } catch (e) {
+            doneThumb("", false)
+        }
     }
 
     function _doFetchArtistLogo() {
@@ -4123,13 +4529,6 @@ PlasmoidItem {
             _logoFetchTimer.restart()
             return
         }
-        var waitMs = 1800 - (now - root._logoLastNetMs)
-        if (waitMs > 0) {
-            _logoFetchTimer.interval = Math.ceil(waitMs)
-            _logoFetchTimer.restart()
-            return
-        }
-
         var reqId = root._logoReqId
         var q = root._logoPendingQueue.slice()
         var nextItem = q.shift()
@@ -4175,7 +4574,7 @@ PlasmoidItem {
                 }
             }
             if (Array.isArray(root._logoPendingQueue) && root._logoPendingQueue.length > 0) {
-                _logoFetchTimer.interval = 1800
+                _logoFetchTimer.interval = 0
                 _logoFetchTimer.restart()
             }
         })
@@ -4200,9 +4599,13 @@ PlasmoidItem {
         _scheduleArtistLogoLookup()
         _scheduleArtistThumbLookup()
     }
-    on_ArtistThumbLastfmKeyChanged: _scheduleArtistThumbLookup()
     on_ArtistLogoFanartKeyChanged: {
         // Re-evaluate so newly added key can upgrade cached TheAudioDB logos.
+        root._lastLogoKey = ""
+        _scheduleArtistLogoLookup()
+    }
+    on_ArtistLogoPriorityChanged: {
+        // Re-evaluate the lane entry order for the current artist.
         root._lastLogoKey = ""
         _scheduleArtistLogoLookup()
     }
@@ -4326,13 +4729,14 @@ PlasmoidItem {
                 adaptiveMediaArt: plasmoid.configuration.adaptiveMediaArt !== false
                 titleAutoShrink: plasmoid.configuration.titleOverflowMode === 1
                 titleScrollSpeed: plasmoid.configuration.titleScrollSpeed || 22
-                artworkMetaPeek: plasmoid.configuration.artworkMetaPeek !== false
                 lyricsWordEmphasis: plasmoid.configuration.lyricsWordEmphasis !== false
                 lyricsDynamicVoiceAccent: plasmoid.configuration.lyricsDynamicVoiceAccent !== false
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length
@@ -4372,6 +4776,8 @@ PlasmoidItem {
                 lyricsAlignPct: plasmoid.configuration.lyricsAlignPct || 0
                 showTrackTitleInLyrics: plasmoid.configuration.showTrackTitleInLyrics
                 lyricsButtonShowLabel: plasmoid.configuration.lyricsButtonShowLabel !== false
+                lyricsButtonRing: plasmoid.configuration.lyricsButtonRing !== false
+                lyricsHasSampledColor: root._hasSampledColor
                 lyricsActiveOpacity: plasmoid.configuration.lyricsActiveOpacity / 100
                 lyricsInactiveOpacity: plasmoid.configuration.lyricsInactiveOpacity / 100
                 lyricsFontSizeFactor: plasmoid.configuration.lyricsFontSizeTall / 1000
@@ -4429,6 +4835,8 @@ PlasmoidItem {
                 lyricsAlignPct: plasmoid.configuration.lyricsAlignPct || 0
                 showTrackTitleInLyrics: plasmoid.configuration.showTrackTitleInLyrics
                 lyricsButtonShowLabel: plasmoid.configuration.lyricsButtonShowLabel !== false
+                lyricsButtonRing: plasmoid.configuration.lyricsButtonRing !== false
+                lyricsHasSampledColor: root._hasSampledColor
                 lyricsActiveOpacity: plasmoid.configuration.lyricsActiveOpacity / 100
                 lyricsInactiveOpacity: plasmoid.configuration.lyricsInactiveOpacity / 100
                 lyricsFontSizeFactor: plasmoid.configuration.lyricsFontSizeTall / 1000
@@ -4451,13 +4859,14 @@ PlasmoidItem {
                 adaptiveMediaArt: plasmoid.configuration.adaptiveMediaArt !== false
                 titleAutoShrink: plasmoid.configuration.titleOverflowMode === 1
                 titleScrollSpeed: plasmoid.configuration.titleScrollSpeed || 22
-                artworkMetaPeek: plasmoid.configuration.artworkMetaPeek !== false
                 lyricsWordEmphasis: plasmoid.configuration.lyricsWordEmphasis !== false
                 lyricsDynamicVoiceAccent: plasmoid.configuration.lyricsDynamicVoiceAccent !== false
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length
@@ -4515,6 +4924,8 @@ PlasmoidItem {
                 lyricsAlignPct: plasmoid.configuration.lyricsAlignPct || 0
                 showTrackTitleInLyrics: plasmoid.configuration.showTrackTitleInLyrics
                 lyricsButtonShowLabel: plasmoid.configuration.lyricsButtonShowLabel !== false
+                lyricsButtonRing: plasmoid.configuration.lyricsButtonRing !== false
+                lyricsHasSampledColor: root._hasSampledColor
                 lyricsActiveOpacity: plasmoid.configuration.lyricsActiveOpacity / 100
                 lyricsInactiveOpacity: plasmoid.configuration.lyricsInactiveOpacity / 100
                 lyricsFontSizeFactor: plasmoid.configuration.lyricsFontSizeWide / 1000
@@ -4537,13 +4948,14 @@ PlasmoidItem {
                 adaptiveMediaArt: plasmoid.configuration.adaptiveMediaArt !== false
                 titleAutoShrink: plasmoid.configuration.titleOverflowMode === 1
                 titleScrollSpeed: plasmoid.configuration.titleScrollSpeed || 22
-                artworkMetaPeek: plasmoid.configuration.artworkMetaPeek !== false
                 lyricsWordEmphasis: plasmoid.configuration.lyricsWordEmphasis !== false
                 lyricsDynamicVoiceAccent: plasmoid.configuration.lyricsDynamicVoiceAccent !== false
                 lyricsSectionCue: plasmoid.configuration.lyricsSectionCue !== false
                 voiceBarsEnabled: plasmoid.configuration.lyricsVoiceBars !== false
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
+                voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
                 length: root.length

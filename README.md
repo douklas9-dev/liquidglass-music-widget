@@ -22,10 +22,17 @@ barras de voz para duetos.
 - **Barras de voz laterales** para canciones con dos vocalistas/personajes:
   cada voz tiene su línea junto a su letra; los coros conjuntos encienden ambas.
 - **Logos oficiales del artista** en vez del nombre cuando están disponibles
-  (ver «API key de Fanart.tv» más abajo).
-- **Peek de metadatos**: al pasar el mouse sobre la carátula se muestra el álbum,
-  artista, año y géneros.
-- Botón de letras configurable: óvalo con texto o círculo solo con icono.
+  (ver «API key de Fanart.tv» más abajo), con foto circular del artista
+  servida por Deezer (sin clave).
+- Botón de letras configurable: óvalo con texto o círculo solo con icono,
+  con aro de cristal tintado al presionar.
+- **Botón «seguir leyendo»**: al scrollear lejos de la línea activa aparece
+  una flecha junto al botón de letras; al dejar de scrollear 3,5 s, el
+  widget retoma el seguimiento solo.
+- Pestaña de configuración **«Animación e interfaz»** (puente y grosor de
+  barras de voz, aro del botón) y botón **«Usar config del autor»** en
+  *Más y soporte* para aplicar los ajustes afinados del autor — los mismos
+  que vienen por defecto en instalaciones nuevas.
 - Interfaz traducida al español (y a otros idiomas).
 
 ## Requisitos
@@ -80,14 +87,19 @@ o reinstala con la opción A.
 ## API key de Fanart.tv (logos de artista en HD)
 
 El widget puede reemplazar el nombre del artista por su **logo oficial** (HD
-ClearLogo). El orden de búsqueda es:
+ClearLogo). El orden de búsqueda por defecto es:
 
-1. **Fanart.tv** (prioridad, logos HD) — **requiere tu API key personal**.
-2. **TheAudioDB** (respaldo, **sin clave**) si no hay clave o Fanart.tv no tiene logo.
-3. MusicBrainz solo se usa para identificar al artista cuando se consulta Fanart.tv.
+1. **Apple Music** (logos editoriales, **sin clave**).
+2. **Fanart.tv** (logos HD) — **requiere tu API key personal**.
+3. **TheAudioDB** (respaldo, **sin clave**) si los anteriores no tienen logo.
 
-Sin clave el widget funciona igual, solo que los logos vienen de TheAudioDB.
-Con clave, los logos son los HD oficiales de Fanart.tv cuando existen.
+El orden Apple/Fanart es configurable en la pestaña **APIs**. MusicBrainz
+solo se usa para identificar al artista cuando se consulta Fanart.tv, y la
+**foto circular** del artista se sirve desde **Deezer** (sin clave).
+
+Sin clave de Fanart.tv el widget funciona igual: Apple Music y TheAudioDB
+cubren la mayoría de artistas. Con clave, Fanart.tv aporta los logos HD
+oficiales cuando existen.
 
 ### Cómo obtener tu clave (gratis)
 
@@ -98,7 +110,7 @@ Con clave, los logos son los HD oficiales de Fanart.tv cuando existen.
 ### Cómo conectarla en el widget
 
 1. Clic derecho sobre el widget → **Configurar widget…**
-2. Ve a la pestaña **Jugadores**.
+2. Ve a la pestaña **APIs**.
 3. En la sección de logos del artista:
    - Activa **«Reemplazar el nombre del artista por el logo oficial cuando esté
      disponible»**.
@@ -130,8 +142,9 @@ de la configuración (lrc.red, Better Lyrics, Lastwave y LRCLIB están disponibl
 vienen activados por defecto). La primera vez que abres la vista de letras —y en
 cada cambio de pista— se envían el título, artista, álbum y duración de la pista
 a esos servicios para buscar la letra; como toda petición web, también ven tu
-dirección IP. Los logos consultan Fanart.tv, TheAudioDB y MusicBrainz cuando la
-opción de logos está activada.
+dirección IP. Los logos consultan Apple Music/iTunes, Fanart.tv, TheAudioDB
+y MusicBrainz cuando la opción de logos está activada, y la foto del artista
+consulta Deezer.
 
 Las letras pueden estar protegidas por derechos de autor: este widget es para
 uso personal.

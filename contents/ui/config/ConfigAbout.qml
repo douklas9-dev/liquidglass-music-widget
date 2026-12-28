@@ -1,195 +1,80 @@
-// Shared "About / More Widgets" config page for every widget in the
-// macOS (liquid-glass) widget pack.
+// SPDX-License-Identifier: GPL-3.0-only
 //
-// Canonical copy lives in 1-common/components/ConfigAbout.qml and is symlinked
-// into each package's contents/ui/config/ConfigAbout.qml (matching the repo's
-// symlink sharing model). Edit here; every package picks it up on reload.
-//
-// It lists the other widgets in the set and promotes the companion
-// "Nothing" widget pack. Pure presentation — no kcfg entries, so it needs no
-// main.xml additions and can be dropped into any package's config.qml as a
-// ConfigCategory with source "config/ConfigAbout.qml".
+// Music-specific "More & Support" page (this package carries its own
+// copy instead of the shared 1-common one: author credits for this
+// improved fork plus a one-click button applying the author's tuned
+// configuration — the same values now shipped as main.xml defaults).
 
 import QtQuick
 import QtQuick.Controls as QQC2
-import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import "../components/links.js" as Links
 
-// Outer scroll view gives the page room to breathe and keeps the content
-// padded away from the dialog edges at any window size.
 Kirigami.ScrollablePage {
     id: page
     padding: Kirigami.Units.gridUnit
     leftPadding: Kirigami.Units.gridUnit * 2
     rightPadding: Kirigami.Units.gridUnit * 2
 
-    // ── Links ─────────────────────────────────────────────────────────────
-    readonly property string repoUrl: Links.repo
-    readonly property string nothingUrl: Links.nothing
-    readonly property string bmcUrl: Links.bmc
-    readonly property string siteUrl: Links.site
-    readonly property string redditUrl: Links.reddit
+    // The author's tuned settings for this widget (mirrors the shipped
+    // main.xml defaults). API keys are deliberately NOT included.
+    readonly property var authorPreset: ({
+        tintAlphaPct: 60,
+        blurRadiusPx: 7,
+        artistLogoPriority: 1,
+        liveStreamBadge: false,
+        lyricsAlignPct: 20,
+        lyricsBlur: true,
+        lyricsBlurStrength: 150,
+        lyricsButtonRing: true,
+        lyricsButtonShowLabel: false,
+        lyricsFontSizeTall: 50,
+        lyricsFontSizeWide: 80,
+        lyricsInterludeSecs: 3,
+        lyricsLineAdvanceMs: 100,
+        lyricsScrollMs: 400,
+        lyricsSectionTicks: false,
+        lyricsSoftEdge: false,
+        lyricsVoiceBarsSolo: true,
+        lyricsVoiceBridgeMs: 200,
+        lyricsVoiceBarWidth10: 30,
+        lyricsVoiceDrawOn: true,
+        titleOverflowMode: 1,
+        titleScrollSpeed: 10
+    })
+    property bool applied: false
 
-    // ── The widgets in this set (names only) ──────────────────────────────
-    // Kept in sync by hand with packages/*/metadata.json (test-* widgets and
-    // panel-only variants omitted from the customer-facing list).
-    readonly property var widgets: [
-        { name: i18n("Calendar"),    icon: "view-calendar" },
-        { name: i18n("Clock"),       icon: "clock" },
-        { name: i18n("World Clock"), icon: "globe" },
-        { name: i18n("Timer"),       icon: "chronometer" },
-        { name: i18n("Weather"),     icon: "weather-clear" },
-        { name: i18n("Music"),       icon: "media-playback-start" },
-        { name: i18n("Batteries"),   icon: "battery" },
-        { name: i18n("System Monitor"), icon: "utilities-system-monitor" }
-    ]
+    function applyAuthorPreset() {
+        for (var k in authorPreset)
+            plasmoid.configuration[k] = authorPreset[k]
+        try {
+            if (plasmoid.configuration.writeConfig)
+                plasmoid.configuration.writeConfig()
+        } catch (e) { }
+        applied = true
+    }
 
     ColumnLayout {
         spacing: Kirigami.Units.gridUnit
 
-        // ── Header ────────────────────────────────────────────────────────
-        ColumnLayout {
+        Kirigami.Heading {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.Heading {
-                Layout.fillWidth: true
-                level: 1
-                text: i18n("Liquid Glass Widgets")
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                opacity: 0.7
-                text: i18n("A set of macOS-Tahoe style widgets for KDE Plasma, all sharing one liquid-glass backdrop.")
-            }
+            level: 1
+            text: i18n("macOS Music")
         }
 
-        // ── Widget list (names only) ──────────────────────────────────────
-        ColumnLayout {
+        QQC2.Label {
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.largeSpacing
-
-            Kirigami.Heading {
-                Layout.fillWidth: true
-                level: 3
-                text: i18n("Widgets in this set")
-            }
-
-            // Wrapping flow of icon + name chips.
-            Flow {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
-
-                Repeater {
-                    model: page.widgets
-                    delegate: RowLayout {
-                        required property var modelData
-                        spacing: Kirigami.Units.smallSpacing
-                        Kirigami.Icon {
-                            source: modelData.icon
-                            Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-                            Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
-                        }
-                        QQC2.Label {
-                            text: modelData.name
-                        }
-                    }
-                }
-            }
-
-            QQC2.Label {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.smallSpacing
-                wrapMode: Text.WordWrap
-                opacity: 0.7
-                textFormat: Text.StyledText
-                text: i18n("Browse and install the full set on <a href=\"%1\">GitHub</a>.", page.repoUrl)
-                onLinkActivated: (link) => Qt.openUrlExternally(link)
-            }
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("This is an improved fork of the Liquid Glass KDE widgets. It adds karaoke lyrics with voice indicators, artist logos and photos, refined glass surfaces and performance improvements.")
         }
 
-        // ── Companion pack promo (faint dot-matrix backdrop) ──────────────
-        Kirigami.Card {
+        QQC2.Label {
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-
-            // Nothing OS inspired dot-matrix backdrop, clipped to the card's
-            // rounded corners (bg.jpg symlinked from 1-common/icons/about).
-            background: Item {
-                // Dark base so the corners stay rounded and text stays readable
-                // wherever the image is lighter.
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Kirigami.Units.cornerRadius
-                    color: "#0a0a0a"
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.12)
-                }
-
-                Item {
-                    id: nothingBgMask
-                    anchors.fill: parent
-                    layer.enabled: true
-                    visible: false
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Kirigami.Units.cornerRadius
-                        color: "white"
-                    }
-                }
-                Image {
-                    id: nothingBg
-                    anchors.fill: parent
-                    source: Qt.resolvedUrl("../icons/about/bg.jpg")
-                    // Cover: fill the card and crop the overflow, never stretch.
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    mipmap: true
-                    cache: true
-                    opacity: 0.55
-                    // Round the cropped result by masking the Image's own layer,
-                    // so PreserveAspectCrop happens before the mask is applied.
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: nothingBgMask
-                    }
-                }
-            }
-
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.largeSpacing
-
-                Kirigami.Heading {
-                    Layout.fillWidth: true
-                    Layout.topMargin: Kirigami.Units.largeSpacing
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    level: 2
-                    // Backdrop is always dark, so pin text light regardless of theme.
-                    color: "#ffffff"
-                    text: i18n("Also try out: Nothing Widgets")
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    wrapMode: Text.WordWrap
-                    color: Qt.rgba(1, 1, 1, 0.85)
-                    text: i18n("Check out my other widget set. Nothing OS inspired widgets for KDE Plasma.")
-                }
-                QQC2.Button {
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: Kirigami.Units.largeSpacing
-                    icon.name: "internet-services"
-                    text: i18n("Get Nothing Widgets")
-                    onClicked: Qt.openUrlExternally(page.nothingUrl)
-                }
-            }
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Original widgets by Jack Faith (jaxparrow07). Thank you for the foundation this fork builds on.")
         }
 
         Kirigami.Separator {
@@ -197,49 +82,31 @@ Kirigami.ScrollablePage {
             Layout.topMargin: Kirigami.Units.largeSpacing
         }
 
-        // ── Support / contact links ───────────────────────────────────────
-        Flow {
+        Kirigami.Heading {
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.smallSpacing
-            spacing: Kirigami.Units.largeSpacing
+            level: 3
+            text: i18n("Author's config")
+        }
 
-            // Official Buy Me a Coffee button artwork (1-common/icons/about),
-            // used as-is so the brand look is never altered by the theme.
-            Image {
-                id: bmcButton
-                source: Qt.resolvedUrl("../icons/about/bmc-button.svg")
-                // SVG is 545x153; rasterized at this height (about 45px), width follows.
-                sourceSize.height: Kirigami.Units.gridUnit * 2.5
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                opacity: bmcMouse.containsMouse ? 0.9 : 1.0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Applies the author's tuned settings for this widget: glass tint and blur, lyrics motion, voice bars and titles. Your API keys are not touched.")
+        }
 
-                MouseArea {
-                    id: bmcMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Qt.openUrlExternally(page.bmcUrl)
-                }
-                QQC2.ToolTip.visible: bmcMouse.containsMouse
-                QQC2.ToolTip.text: i18n("Buy me a coffee")
-            }
-            QQC2.Button {
-                // Match the Buy Me a Coffee button size.
-                implicitHeight: bmcButton.height
-                implicitWidth: Math.max(bmcButton.width, implicitContentWidth + leftPadding + rightPadding)
-                icon.name: "globe"
-                text: i18n("Website")
-                onClicked: Qt.openUrlExternally(page.siteUrl)
-            }
-            QQC2.Button {
-                implicitHeight: bmcButton.height
-                implicitWidth: Math.max(bmcButton.width, implicitContentWidth + leftPadding + rightPadding)
-                icon.source: Qt.resolvedUrl("../icons/about/reddit.svg")
-                text: i18n("Reddit")
-                onClicked: Qt.openUrlExternally(page.redditUrl)
-            }
+        QQC2.Button {
+            text: i18n("Use author's config")
+            icon.name: "document-properties"
+            onClicked: page.applyAuthorPreset()
+        }
+
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: page.applied
+            text: i18n("Applied. Close this dialog with Cancel to keep it — pressing Apply would restore the values from before.")
         }
     }
 }

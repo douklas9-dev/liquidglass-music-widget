@@ -30,10 +30,11 @@ Item {
     property bool adaptiveMediaArt: true
     property bool titleAutoShrink: false
     property int titleScrollSpeed: 22
-    property bool artworkMetaPeek: true
     property bool voiceBarsEnabled: true
     property bool voiceBarsSolo: false
     property bool voiceDrawOn: false
+    property int voiceBridgeMs: 1200
+    property real voiceBarWidth: 3.0
     property bool lyricsWordEmphasis: true
     property bool lyricsDynamicVoiceAccent: true
     property bool lyricsSectionCue: true
@@ -57,6 +58,8 @@ Item {
     property real lyricsInactiveOpacity: 0.40
     property bool showTrackTitleInLyrics: true
     property bool lyricsButtonShowLabel: true
+    property bool lyricsButtonRing: true
+    property bool lyricsHasSampledColor: false
     property bool lyricsSoftEdge: true
     property int lyricsInterludeSecs: 7
     property int lyricsLineAdvanceMs: 200
@@ -374,17 +377,6 @@ anchors.centerIn: parent
                     Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }
                     fallbackIconColor: layout.colors.foreground
                     direction: layout.flipDirection
-                    metaAlbum: layout.album
-                    metaTrack: layout.track
-                    metaArtist: layout.artist
-                    metaReleased: layout.lyricsReleased
-                    metaGenres: layout.lyricsGenres
-                    peekEnabled: layout.artworkMetaPeek
-                    metaYear: layout.lyricsYear
-                    metaExplicit: layout.lyricsExplicit === true
-                    metaGenre: (layout.lyricsGenres && layout.lyricsGenres.length > 0) ? layout.lyricsGenres[0] : ""
-                    fontFamily: layout.fontFamily
-                    foregroundColor: layout.colors.lyricsForeground
                     cardBackgroundColor: layout.colors.cardBackground
                     cardBackgroundAlpha: layout.colors.cardBackgroundOpacity
                 }
@@ -754,6 +746,11 @@ anchors.centerIn: parent
             voiceBarsEnabled: layout.voiceBarsEnabled
             voiceBarsSolo: layout.voiceBarsSolo
             voiceDrawOn: layout.voiceDrawOn
+            voiceBridgeMs: layout.voiceBridgeMs
+            voiceBarWidth: layout.voiceBarWidth
+            ringEnabled: layout.lyricsButtonRing
+            ringAccentColor: layout.lyricsAccentColor
+            hasSampledAccent: layout.lyricsHasSampledColor
             scrubEnabled: layout.lyricsScrub
             sectionTicksEnabled: layout.lyricsSectionTicks
             wordEmphasisEnabled: layout.lyricsWordEmphasis
@@ -802,6 +799,8 @@ anchors.centerIn: parent
         fontFamily: layout.fontFamily
         lyricsActive: layout.lyricsActive
         showLabel: layout.lyricsButtonShowLabel
+        ringEnabled: layout.lyricsButtonRing
+        hasSampledAccent: layout.lyricsHasSampledColor
         onClicked: layout.toggleLyrics()
     }
 }

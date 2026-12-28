@@ -34,7 +34,7 @@
             <default>65</default>
         </entry>
         <entry name="tintAlphaPct" type="Int">
-            <default>10</default>
+            <default>60</default>
         </entry>
         <entry name="chromaStrengthPct" type="Int">
             <default>30</default>
@@ -43,7 +43,7 @@
             <default>70</default>
         </entry>
         <entry name="blurRadiusPx" type="Int">
-            <default>30</default>
+            <default>7</default>
         </entry>
         <entry name="blurAlgorithm" type="Int">
             <default>0</default>
@@ -58,12 +58,15 @@
             <default>false</default>
         </entry>
         <entry name="lyricsBlurStrength" type="Int">
-            <default>100</default>
+            <default>150</default>
         </entry>
         <entry name="showTrackTitleInLyrics" type="Bool">
             <default>true</default>
         </entry>
         <entry name="lyricsButtonShowLabel" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="lyricsButtonRing" type="Bool">
             <default>true</default>
         </entry>
         <entry name="lyricsActiveOpacity" type="Int">
@@ -73,10 +76,10 @@
             <default>40</default>
         </entry>
         <entry name="lyricsFontSizeWide" type="Int">
-            <default>77</default>
+            <default>80</default>
         </entry>
         <entry name="lyricsFontSizeTall" type="Int">
-            <default>55</default>
+            <default>50</default>
         </entry>
         <entry name="lyricsKaraoke" type="Bool">
             <default>true</default>
@@ -88,10 +91,10 @@
             <default>0</default>
         </entry>
         <entry name="lyricsSoftEdge" type="Bool">
-            <default>true</default>
+            <default>false</default>
         </entry>
         <entry name="lyricsInterludeSecs" type="Int">
-            <default>4</default>
+            <default>3</default>
         </entry>
         <entry name="lyricsInterludeDots" type="Bool">
             <default>true</default>
@@ -109,19 +112,19 @@
             <default>true</default>
         </entry>
         <entry name="lyricsSectionTicks" type="Bool">
-            <default>true</default>
+            <default>false</default>
         </entry>
         <entry name="lyricsTrackFade" type="Bool">
             <default>true</default>
         </entry>
         <entry name="lyricsLineAdvanceMs" type="Int">
-            <default>200</default>
+            <default>100</default>
         </entry>
         <entry name="lyricsAlignPct" type="Int">
-            <default>0</default>
+            <default>20</default>
         </entry>
         <entry name="lyricsScrollMs" type="Int">
-            <default>260</default>
+            <default>400</default>
         </entry>
         <entry name="lyricsPerSongOffset" type="Bool">
             <default>true</default>
@@ -147,25 +150,22 @@
         <entry name="artistLogoEnabled" type="Bool">
             <default>true</default>
         </entry>
-        <entry name="artistThumbLastfmKey" type="String">
-            <default></default>
+        <entry name="artistLogoPriority" type="Int">
+            <default>1</default>
         </entry>
         <entry name="artistLogoFanartKey" type="String">
             <default></default>
         </entry>
         <entry name="titleOverflowMode" type="Int">
-            <default>0</default>
+            <default>1</default>
         </entry>
         <entry name="titleScrollSpeed" type="Int">
-            <default>22</default>
+            <default>10</default>
         </entry>
         <entry name="liveStreamBadge" type="Bool">
-            <default>true</default>
+            <default>false</default>
         </entry>
         <entry name="adaptiveMediaArt" type="Bool">
-            <default>true</default>
-        </entry>
-        <entry name="artworkMetaPeek" type="Bool">
             <default>true</default>
         </entry>
         <entry name="lyricsDynamicVoiceAccent" type="Bool">
@@ -175,10 +175,16 @@
             <default>true</default>
         </entry>
         <entry name="lyricsVoiceBarsSolo" type="Bool">
-            <default>false</default>
+            <default>true</default>
         </entry>
         <entry name="lyricsVoiceDrawOn" type="Bool">
-            <default>false</default>
+            <default>true</default>
+        </entry>
+        <entry name="lyricsVoiceBridgeMs" type="Int">
+            <default>200</default>
+        </entry>
+        <entry name="lyricsVoiceBarWidth10" type="Int">
+            <default>30</default>
         </entry>
         <entry name="lyricsSectionCue" type="Bool">
             <default>true</default>
