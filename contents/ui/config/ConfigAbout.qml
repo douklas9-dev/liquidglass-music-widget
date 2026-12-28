@@ -37,6 +37,7 @@ Kirigami.ScrollablePage {
         lyricsSoftEdge: false,
         lyricsVoiceBarsSolo: true,
         lyricsVoiceBridgeMs: 200,
+        lyricsVoiceBridgeLastMs: 1300,
         lyricsVoiceBarWidth10: 30,
         lyricsVoiceDrawOn: true,
         titleOverflowMode: 1,

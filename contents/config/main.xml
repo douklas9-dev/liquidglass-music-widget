@@ -183,6 +183,9 @@
         <entry name="lyricsVoiceBridgeMs" type="Int">
             <default>200</default>
         </entry>
+        <entry name="lyricsVoiceBridgeLastMs" type="Int">
+            <default>1300</default>
+        </entry>
         <entry name="lyricsVoiceBarWidth10" type="Int">
             <default>30</default>
         </entry>

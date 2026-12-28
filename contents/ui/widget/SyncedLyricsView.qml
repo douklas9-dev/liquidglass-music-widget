@@ -67,6 +67,9 @@ Item {
     property bool voiceDrawOn: false
     // Short same-voice breath bridge in ms (see _voiceBridgeSide).
     property int voiceBridgeMs: 1200
+    // Last-verse bridge in ms: how long the bar stays up on the final
+    // line after it ends (there is no next line to bridge toward).
+    property int voiceBridgeLastMs: 1300
     // Voice bar thickness in px (host passes config /10; 3.0 = legacy).
     property real voiceBarWidth: 3.0
     // Cover ring (sampled-accent pale tint + sheen) on the scrub bubble
@@ -3185,6 +3188,15 @@ Item {
                 res.leftIdx = prevIdx
             else
                 res.rightIdx = prevIdx
+        } else if (prevIdx >= 0 && prevIdx === syncedLyrics.length - 1
+                && (t - prevEnd) <= lv.voiceBridgeLastMs) {
+            // Last verse: no next line exists, so the normal bridge can
+            // never engage. Keep the bar on the final line for the
+            // dedicated last-verse bridge window after it ends.
+            if (side === "left")
+                res.leftIdx = prevIdx
+            else
+                res.rightIdx = prevIdx
         }
     }
 
@@ -3230,8 +3242,9 @@ Item {
         if (!res.leftSounding && !res.rightSounding && curIdx >= 0 && curIdx < syncedLyrics.length) {
             var curLn = syncedLyrics[curIdx]
             if (curLn && curLn.text) {
-                // Never hold the bar through the outro/end card once the last
-                // line has finished.
+                // Never hold the bar through the outro/end card once the
+                // last line has finished plus its last-verse bridge
+                // window (voiceBridgeLastMs) has elapsed.
                 if (curIdx === syncedLyrics.length - 1) {
                     var endMs = curLn.endTimestamp || 0
                     if (endMs <= 0 && curLn.words && curLn.words.length > 0) {
@@ -3242,7 +3255,7 @@ Item {
                     }
                     if (endMs <= 0 && lv.songDurationMs > 0)
                         endMs = lv.songDurationMs
-                    if (endMs > 0 && t >= endMs)
+                    if (endMs > 0 && t >= endMs + Math.max(0, lv.voiceBridgeLastMs))
                         return res
                 }
                 var ck = lv._lineVoiceKind(curLn)
@@ -3259,7 +3272,7 @@ Item {
         // Per-side short-gap bridge (see voiceBridgeMs). Keeps the previous
         // line's bar anchored while an interjected other-voice line scrolls,
         // instead of closing the lane for a brief breath.
-        if (lv.voiceBridgeMs > 0 && curIdx >= 0) {
+        if ((lv.voiceBridgeMs > 0 || lv.voiceBridgeLastMs > 0) && curIdx >= 0) {
             lv._voiceBridgeSide(res, "left", t, curIdx)
             lv._voiceBridgeSide(res, "right", t, curIdx)
         }

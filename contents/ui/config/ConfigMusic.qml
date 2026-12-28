@@ -34,6 +34,7 @@ KCMUtils.SimpleKCM {
     property alias cfg_lyricsVoiceBarsSolo: voiceBarsSoloCheck.checked
     property alias cfg_lyricsVoiceDrawOn: voiceDrawOnCheck.checked
     property alias cfg_lyricsVoiceBridgeMs: voiceBridgeField.value
+    property alias cfg_lyricsVoiceBridgeLastMs: voiceBridgeLastField.value
     property alias cfg_lyricsVoiceBarWidth10: voiceBarWidthField.value
     property alias cfg_lyricsButtonRing: lyricsButtonRingCheck.checked
     property alias cfg_lyricsSectionCue: sectionCueCheck.checked
@@ -880,6 +881,21 @@ KCMUtils.SimpleKCM {
                 wrapMode: Text.WordWrap
                 opacity: 0.75
                 text: i18n("Keeps a bar up across a short pause between lines of the same voice.")
+            }
+
+            SliderField {
+                id: voiceBridgeLastField
+                Kirigami.FormData.label: i18n("Bridge on the last verse:")
+                enabled: voiceBarsCheck.checked
+                from: 0; to: 3000; stepSize: 100
+                format: (v) => i18nc("milliseconds", "%1 ms", v)
+            }
+
+            QQC2.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: i18n("How long the voice bar stays up after the final line ends.")
             }
 
             SliderField {

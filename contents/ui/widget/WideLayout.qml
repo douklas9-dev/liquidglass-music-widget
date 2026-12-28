@@ -31,6 +31,7 @@ Item {
     property bool voiceBarsSolo: false
     property bool voiceDrawOn: false
     property int voiceBridgeMs: 1200
+    property int voiceBridgeLastMs: 1300
     property real voiceBarWidth: 3.0
     property bool lyricsWordEmphasis: true
     property bool lyricsDynamicVoiceAccent: true
@@ -464,6 +465,7 @@ id: albumArtItem
             voiceBarsSolo: layout.voiceBarsSolo
             voiceDrawOn: layout.voiceDrawOn
             voiceBridgeMs: layout.voiceBridgeMs
+            voiceBridgeLastMs: layout.voiceBridgeLastMs
             voiceBarWidth: layout.voiceBarWidth
             ringEnabled: layout.lyricsButtonRing
             ringAccentColor: layout.lyricsAccentColor

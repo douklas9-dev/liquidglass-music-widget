@@ -4736,6 +4736,7 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBridgeLastMs: plasmoid.configuration.lyricsVoiceBridgeLastMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeLastMs : 1300
                 voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
@@ -4866,6 +4867,7 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBridgeLastMs: plasmoid.configuration.lyricsVoiceBridgeLastMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeLastMs : 1300
                 voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
@@ -4955,6 +4957,7 @@ PlasmoidItem {
                 voiceBarsSolo: plasmoid.configuration.lyricsVoiceBarsSolo === true
                 voiceDrawOn: plasmoid.configuration.lyricsVoiceDrawOn === true
                 voiceBridgeMs: plasmoid.configuration.lyricsVoiceBridgeMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeMs : 1200
+                voiceBridgeLastMs: plasmoid.configuration.lyricsVoiceBridgeLastMs !== undefined ? plasmoid.configuration.lyricsVoiceBridgeLastMs : 1300
                 voiceBarWidth: plasmoid.configuration.lyricsVoiceBarWidth10 !== undefined ? plasmoid.configuration.lyricsVoiceBarWidth10 / 10 : 3.0
                 artistThumbUrl: root._artistThumbUrl
                 position: root.position
